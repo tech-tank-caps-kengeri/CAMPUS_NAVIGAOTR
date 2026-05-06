@@ -11,8 +11,9 @@ export async function POST({ request, cookies }) {
         }
 
         // Verify credentials
-        if (!verifyCredentials(username, password)) {
-            return json({ error: 'Invalid credentials' }, { status: 401 });
+        const isValid = await verifyCredentials(username, password);
+        if (!isValid) {
+            return json({ error: 'Invalid credentials or admin access disabled' }, { status: 401 });
         }
 
         // Create session

@@ -29,6 +29,7 @@
 		"vite": "^7.1.10"
 	},
 	"dependencies": {
-		"mapbox-gl": "^3.16.0"
+		"mapbox-gl": "^3.16.0",
+		"mongodb": "^6.20.0"
 	}
 }

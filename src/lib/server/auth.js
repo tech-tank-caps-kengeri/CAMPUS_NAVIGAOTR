@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { verifyAdminFromDB } from './db.js';
 
 // Simple admin credentials (in production, use environment variables and hashed passwords)
 const ADMIN_USERNAME = 'admin';
@@ -17,8 +18,8 @@ function generateSessionToken() {
 /**
  * Verify admin credentials
  */
-export function verifyCredentials(username, password) {
-    return username === ADMIN_USERNAME && password === ADMIN_PASSWORD;
+export async function verifyCredentials(username, password) {
+    return await verifyAdminFromDB(username, password);
 }
 
 /**
