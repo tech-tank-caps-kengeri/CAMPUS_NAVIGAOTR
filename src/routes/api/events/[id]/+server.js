@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { getEventById, updateEvent, deleteEvent, validateEvent } from '$lib/server/db.js';
+import { updateEvent, deleteEvent, validateEvent } from '$lib/server/db.js';
 import { isAuthenticated } from '$lib/server/auth.js';
 
 /** @type {import('./$types').RequestHandler} */
@@ -19,7 +19,7 @@ export async function PUT({ params, request, cookies }) {
             return json({ error: 'Validation failed', errors }, { status: 400 });
         }
 
-        const updatedEvent = updateEvent(id, eventData);
+        const updatedEvent = await updateEvent(id, eventData);
 
         if (!updatedEvent) {
             return json({ error: 'Event not found' }, { status: 404 });
@@ -41,7 +41,7 @@ export async function DELETE({ params, cookies }) {
 
     try {
         const { id } = params;
-        const success = deleteEvent(id);
+        const success = await deleteEvent(id);
 
         if (!success) {
             return json({ error: 'Event not found' }, { status: 404 });

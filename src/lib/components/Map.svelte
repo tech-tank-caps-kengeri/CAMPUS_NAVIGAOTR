@@ -6,30 +6,48 @@
 	// --- CONFIGURATION ---
 	const CONFIG = {
 		MAX_ZOOM: 20, // Clear limit for satellite imagery
-		MIN_ZOOM: 16, // Keep context but don't allow zooming out too far
+		MIN_ZOOM: 14.8, // Allow full-campus context without loading far-away areas
 		DEFAULT_PITCH: 30, // Comfortable viewing angle
 		TERRAIN_EXAGGERATION: 1.0, // Realistic terrain
 		ANIMATION_DURATION: 2000,
-		ACCESS_TOKEN: import.meta.env.VITE_MAPBOX_TOKEN
+		ACCESS_TOKEN: import.meta.env.VITE_MAPBOX_TOKEN,
+		ROUTE_CACHE_TTL_MS: 1000 * 60 * 60 * 24 * 7
 	};
+
+	const CAMPUS_BOUNDS = {
+		west: 77.4362,
+		east: 77.4427,
+		south: 12.8571,
+		north: 12.8634
+	};
+
+	const MAP_BOUNDS = [
+		[77.4335, 12.8545],
+		[77.4455, 12.866]
+	];
+
+	const ROUTE_CACHE_PREFIX = 'caps-route-v1:';
 
 	let map;
 	let mapboxgl;
 	let userMarker = null;
 	let destinationMarker = null; // Dynamic Destination Marker
 	let watchId = null;
+	let mapCanvasContainer = null;
 	export let isNavigating = false; // Track if auto-tracking is active
 	export let showRecenterBtn = false; // UI State
 	export let isManualLocation = false; // Manual override flag
 
 	let navInterval;
 	let currentDestination = null;
+	let currentDestinationName = '';
 
 	/* ---------------------------------------------------------
      EXPORTED METHOD
   --------------------------------------------------------- */
 	export function navigateTo(targetCoords, locationName = 'Destination') {
 		if (!map || !mapboxgl) return;
+		currentDestinationName = locationName;
 		startNavigation(locationName); // Pass name to state
 
 		// Add Dynamic Destination Marker
@@ -45,6 +63,12 @@
 			currentDestination = targetCoords;
 			const userPos = userMarker.getLngLat();
 			const userCoords = [userPos.lng, userPos.lat];
+
+			if (!isInsideCampus(userCoords)) {
+				openExternalMaps(targetCoords, locationName);
+				stopNavigation();
+				return;
+			}
 
 			// Initial focus: Go directly to user location at high zoom
 			map.flyTo({
@@ -66,6 +90,11 @@
 			navigator.geolocation.getCurrentPosition(
 				(pos) => {
 					const userCoords = [pos.coords.longitude, pos.coords.latitude];
+					if (!isInsideCampus(userCoords)) {
+						openExternalMaps(targetCoords, locationName);
+						stopNavigation();
+						return;
+					}
 					map.flyTo({ center: userCoords, zoom: 19 });
 					getRoute(userCoords, targetCoords, false);
 				},
@@ -88,6 +117,9 @@
 	onDestroy(() => {
 		if (watchId) navigator.geolocation.clearWatch(watchId);
 		if (navInterval) clearInterval(navInterval);
+		if (mapCanvasContainer) {
+			mapCanvasContainer.removeEventListener('wheel', handleControlledWheel);
+		}
 		if (map) map.remove();
 	});
 
@@ -118,12 +150,14 @@
 			pitch: CONFIG.DEFAULT_PITCH,
 			bearing: 0,
 			attributionControl: false,
-			cooperativeGestures: true, // Require Ctrl + Scroll to zoom (better for trackpads)
-			maxBounds: [
-				[77.42, 12.84], // southwest - Much wider bounds
-				[77.46, 12.88] // northeast - Much wider bounds
-			]
+			cooperativeGestures: false,
+			scrollZoom: false,
+			touchZoomRotate: true,
+			maxBounds: MAP_BOUNDS
 		});
+
+		mapCanvasContainer = map.getCanvasContainer();
+		mapCanvasContainer.addEventListener('wheel', handleControlledWheel, { passive: false });
 
 		map.addControl(new mapboxgl.NavigationControl(), 'top-right');
 		map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
@@ -182,9 +216,11 @@
 		navInterval = setInterval(() => {
 			if (isNavigating && userMarker && currentDestination) {
 				const userPos = userMarker.getLngLat().toArray();
-				getRoute(userPos, currentDestination, false);
+				if (isInsideCampus(userPos)) {
+					getRoute(userPos, currentDestination, false);
+				}
 			}
-		}, 10000); // 10 seconds is plenty for walking speed
+		}, 20000); // Keep API usage low while walking.
 	}
 
 	export function stopNavigation() {
@@ -321,7 +357,7 @@
 
 						if (dist < 15) {
 							// 15 meters
-							dispatch('arrival', { destinationName });
+							dispatch('arrival', { destinationName: currentDestinationName });
 							stopNavigation();
 						}
 					}
@@ -348,6 +384,51 @@
 				Math.sin(dLon / 2);
 		const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 		return R * c;
+	}
+
+	function handleControlledWheel(event) {
+		if (!map) return;
+		event.preventDefault();
+
+		const zoomDirection = event.deltaY > 0 ? -1 : 1;
+		const zoomStep = event.ctrlKey ? 0.18 : 0.28;
+		const targetZoom = Math.max(
+			CONFIG.MIN_ZOOM,
+			Math.min(CONFIG.MAX_ZOOM, map.getZoom() + zoomDirection * zoomStep)
+		);
+
+		if (Math.abs(targetZoom - map.getZoom()) < 0.01) return;
+
+		map.easeTo({
+			zoom: targetZoom,
+			center: map.getCenter(),
+			duration: 90,
+			easing: (t) => t
+		});
+	}
+
+	function isInsideCampus(coords) {
+		const [lng, lat] = coords;
+		return (
+			lng >= CAMPUS_BOUNDS.west &&
+			lng <= CAMPUS_BOUNDS.east &&
+			lat >= CAMPUS_BOUNDS.south &&
+			lat <= CAMPUS_BOUNDS.north
+		);
+	}
+
+	function openExternalMaps(targetCoords, locationName = 'Campus') {
+		const [lng, lat] = targetCoords;
+		const isAppleDevice = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent);
+		const label = encodeURIComponent(locationName || 'Campus destination');
+		const googleUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+		const appleUrl = `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d&q=${label}`;
+
+		alert(
+			`You are outside the campus.\n\nWe will open ${isAppleDevice ? 'Apple Maps' : 'Google Maps'} to guide you to ${locationName} first. Once you reach campus, reopen CAPS Navigator for precise walking directions inside campus.`
+		);
+
+		window.location.href = isAppleDevice ? appleUrl : googleUrl;
 	}
 
 	// Helper: Create a circular polygon around a point
@@ -380,10 +461,9 @@
      LOADERS & LAYERS
   --------------------------------------------------------- */
 	function loadCampusLayers() {
-		const now = new Date().getTime();
 		map.addSource('campus', {
 			type: 'geojson',
-			data: `/map_main.geojson?t=${now}`
+			data: '/map_main.geojson'
 		});
 
 		// 1. Polygons Fill
@@ -518,12 +598,18 @@
 	async function getRoute(start, end, fitToRoute = false) {
 		if (!map || !map.getStyle()) return;
 		try {
-			const url = `https://api.mapbox.com/directions/v5/mapbox/walking/${start[0]},${start[1]};${end[0]},${end[1]}?geometries=geojson&access_token=${mapboxgl.accessToken}`;
+			const cachedRoute = getCachedRoute(start, end);
+			if (cachedRoute) {
+				drawRoute(cachedRoute, fitToRoute);
+				return;
+			}
+
+			const url = `https://api.mapbox.com/directions/v5/mapbox/walking/${start[0]},${start[1]};${end[0]},${end[1]}?geometries=geojson&overview=full&access_token=${mapboxgl.accessToken}`;
 			const res = await fetch(url);
 			const data = await res.json();
 
 			if (!data.routes || !data.routes.length) {
-				alert('No route found.');
+				alert('No campus walking route found. Try again when you are closer to the destination.');
 				return;
 			}
 
@@ -540,48 +626,95 @@
 				}
 			}
 
-			const geojson = {
-				type: 'Feature',
-				properties: {},
-				geometry: {
-					type: 'LineString',
-					coordinates: rawCoords
-				}
-			};
-
-			if (map.getSource('route')) {
-				map.getSource('route').setData(geojson);
-			} else {
-				map.addLayer({
-					id: 'route',
-					type: 'line',
-					source: { type: 'geojson', data: geojson },
-					layout: {
-						'line-join': 'round',
-						'line-cap': 'round'
-					},
-					paint: {
-						'line-color': '#00aaff',
-						'line-width': 6,
-						'line-opacity': 0.8
-					}
-				});
-			}
-
-			// Fit bounds to show route only if requested (e.g., at start of navigation)
-			if (fitToRoute) {
-				const bounds = new mapboxgl.LngLatBounds();
-				geojson.geometry.coordinates.forEach((p) => bounds.extend(p));
-				// Use more conservative padding and a maxZoom to avoid "big view" zoom outs
-				map.fitBounds(bounds, {
-					padding: { top: 60, bottom: 120, left: 60, right: 60 }, // More space at bottom for UI
-					duration: 1500,
-					maxZoom: 19 // Prevent zooming out too far for short routes
-				});
-			}
+			setCachedRoute(start, end, rawCoords);
+			drawRoute(rawCoords, fitToRoute);
 		} catch (err) {
 			console.error(err);
 		}
+	}
+
+	function getRouteCacheKey(start, end) {
+		const rounded = [...start, ...end].map((value) => Number(value).toFixed(5));
+		return `${ROUTE_CACHE_PREFIX}${rounded.join(',')}`;
+	}
+
+	function getCachedRoute(start, end) {
+		try {
+			const raw = localStorage.getItem(getRouteCacheKey(start, end));
+			if (!raw) return null;
+
+			const cached = JSON.parse(raw);
+			if (!cached?.coordinates || Date.now() - cached.createdAt > CONFIG.ROUTE_CACHE_TTL_MS) {
+				localStorage.removeItem(getRouteCacheKey(start, end));
+				return null;
+			}
+
+			return cached.coordinates;
+		} catch (err) {
+			console.warn('Route cache read failed:', err);
+			return null;
+		}
+	}
+
+	function setCachedRoute(start, end, coordinates) {
+		try {
+			localStorage.setItem(
+				getRouteCacheKey(start, end),
+				JSON.stringify({
+					createdAt: Date.now(),
+					coordinates
+				})
+			);
+		} catch (err) {
+			console.warn('Route cache write failed:', err);
+		}
+	}
+
+	function drawRoute(coordinates, fitToRoute = false) {
+		const geojson = {
+			type: 'Feature',
+			properties: {},
+			geometry: {
+				type: 'LineString',
+				coordinates
+			}
+		};
+
+		if (map.getSource('route')) {
+			map.getSource('route').setData(geojson);
+		} else {
+			map.addLayer({
+				id: 'route',
+				type: 'line',
+				source: { type: 'geojson', data: geojson },
+				layout: {
+					'line-join': 'round',
+					'line-cap': 'round'
+				},
+				paint: {
+					'line-color': '#00aaff',
+					'line-width': 6,
+					'line-opacity': 0.85
+				}
+			});
+		}
+
+		if (fitToRoute) {
+			fitRouteBounds(geojson.geometry.coordinates);
+		}
+	}
+
+	function fitRouteBounds(coordinates) {
+		const bounds = new mapboxgl.LngLatBounds();
+		coordinates.forEach((p) => bounds.extend(p));
+		map.fitBounds(bounds, {
+			padding:
+				window.innerWidth < 769
+					? { top: 120, bottom: 180, left: 40, right: 40 }
+					: { top: 100, bottom: 100, left: 80, right: 430 },
+			duration: 1500,
+			maxZoom: 19
+		});
 	}
 </script>
 

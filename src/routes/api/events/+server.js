@@ -4,7 +4,7 @@ import { isAuthenticated } from '$lib/server/auth.js';
 
 /** @type {import('./$types').RequestHandler} */
 export async function GET() {
-    const events = getEvents();
+    const events = await getEvents();
     return json(events);
 }
 
@@ -24,7 +24,7 @@ export async function POST({ request, cookies }) {
             return json({ error: 'Validation failed', errors }, { status: 400 });
         }
 
-        const newEvent = createEvent(eventData);
+        const newEvent = await createEvent(eventData);
         return json(newEvent, { status: 201 });
     } catch (error) {
         console.error('Error creating event:', error);
