@@ -2,26 +2,26 @@ apiVersion: apps/v1
 kind: Deployment
 
 metadata:
-  name: caps-campus-navigator
-  namespace: caps-campus-navigator
+  name: campus-navigator
+  namespace: campus-navigator
 
 spec:
   replicas: 1
 
   selector:
     matchLabels:
-      app: caps-campus-navigator
+      app: campus-navigator
   template:
     metadata:
       labels:
-        app: caps-campus-navigator
+        app: campus-navigator
 
     spec:
       imagePullSecrets:
         - name: gitlab-registry
 
       containers:
-        - name: caps-campus-navigator
+        - name: campus-navigator
           image: registry.gitlab.com/campus-navigator/campus-navigator:latest
           imagePullPolicy: Always
 
