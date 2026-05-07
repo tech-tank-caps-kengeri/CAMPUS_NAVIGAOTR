@@ -3,14 +3,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { env } from '$env/dynamic/private';
 import { MongoClient } from 'mongodb';
+import { createClient } from 'redis';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const EVENTS_FILE = path.join(__dirname, 'data', 'events.json');
 const COLLECTION_NAME = 'events';
+const EVENTS_CACHE_KEY = 'events';
+const EVENT_CACHE_PREFIX = 'event:';
 
 let clientPromise;
+let redisClient;
 let lastMongoErrorMessage = '';
 
 function getMongoUri() {
@@ -25,6 +29,26 @@ function getDatabaseName(uri) {
 	} catch {
 		return 'capsnavigator';
 	}
+}
+
+async function getRedisClient() {
+	if (!redisClient) {
+		const redisConfig = {
+			host: env.REDIS_HOST || 'localhost',
+			port: parseInt(env.REDIS_PORT) || 6379,
+		};
+
+		if (env.REDIS_PASSWORD) {
+			redisConfig.password = env.REDIS_PASSWORD;
+		}
+
+		redisClient = createClient(redisConfig);
+
+		redisClient.on('error', (err) => console.error('Redis Client Error', err));
+
+		await redisClient.connect();
+	}
+	return redisClient;
 }
 
 async function getEventsCollection() {
@@ -76,30 +100,35 @@ function logMongoFallback(operation, error) {
 	if (message === lastMongoErrorMessage) return;
 
 	lastMongoErrorMessage = message;
-	console.error(`${operation}; using local fallback: ${message}`);
+	console.error(`${operation}; using Redis cache: ${message}`);
 }
 
-function readLocalEvents() {
+async function migrateEventsToRedis() {
 	try {
-		const data = fs.readFileSync(EVENTS_FILE, 'utf-8');
-		return JSON.parse(data);
-	} catch (error) {
-		console.error('Error reading local events:', error);
-		return [];
-	}
-}
+		const redis = await getRedisClient();
+		const cached = await redis.get(EVENTS_CACHE_KEY);
+		if (cached) return; // Already migrated
 
-function saveLocalEvents(events) {
-	try {
-		const dir = path.dirname(EVENTS_FILE);
-		if (!fs.existsSync(dir)) {
-			fs.mkdirSync(dir, { recursive: true });
+		// Load from JSON file
+		let events = [];
+		try {
+			const data = fs.readFileSync(EVENTS_FILE, 'utf-8');
+			events = JSON.parse(data);
+		} catch (error) {
+			console.log('No local events file found, starting fresh');
 		}
-		fs.writeFileSync(EVENTS_FILE, JSON.stringify(events, null, 2), 'utf-8');
-		return true;
+
+		// Store in Redis
+		await redis.set(EVENTS_CACHE_KEY, JSON.stringify(events), { EX: 3600 }); // Cache for 1 hour
+
+		// Store individual events
+		for (const event of events) {
+			await redis.set(`${EVENT_CACHE_PREFIX}${event.id}`, JSON.stringify(event), { EX: 3600 });
+		}
+
+		console.log(`Migrated ${events.length} events to Redis`);
 	} catch (error) {
-		console.error('Error saving local events:', error);
-		return false;
+		console.error('Error migrating events to Redis:', error);
 	}
 }
 
@@ -111,28 +140,56 @@ function normalizeEvent(event) {
 
 export async function getEvents() {
 	try {
+		await migrateEventsToRedis();
+		const redis = await getRedisClient();
+		const cached = await redis.get(EVENTS_CACHE_KEY);
+		if (cached) {
+			return JSON.parse(cached);
+		}
+
+		// Fallback to MongoDB if no cache
 		const collection = await getEventsCollection();
-		if (!collection) return readLocalEvents();
+		if (!collection) {
+			return [];
+		}
 
 		const events = await collection.find({}).sort({ createdAt: -1 }).toArray();
-		return events.map(normalizeEvent);
+		const normalizedEvents = events.map(normalizeEvent);
+
+		// Cache the result
+		await redis.set(EVENTS_CACHE_KEY, JSON.stringify(normalizedEvents), { EX: 3600 });
+		return normalizedEvents;
 	} catch (error) {
-		logMongoFallback('Error reading MongoDB events', error);
-		return readLocalEvents();
+		logMongoFallback('Error reading events', error);
+		return [];
 	}
 }
 
 export async function getEventById(id) {
 	try {
-		const collection = await getEventsCollection();
-		if (!collection) {
-			return readLocalEvents().find((event) => event.id === id);
+		await migrateEventsToRedis();
+		const redis = await getRedisClient();
+		const cached = await redis.get(`${EVENT_CACHE_PREFIX}${id}`);
+		if (cached) {
+			return JSON.parse(cached);
 		}
 
-		return normalizeEvent(await collection.findOne({ id }));
+		// Fallback to MongoDB
+		const collection = await getEventsCollection();
+		if (!collection) {
+			return null;
+		}
+
+		const event = normalizeEvent(await collection.findOne({ id }));
+
+		// Cache the result
+		if (event) {
+			await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(event), { EX: 3600 });
+		}
+		return event;
 	} catch (error) {
-		logMongoFallback('Error reading MongoDB event', error);
-		return readLocalEvents().find((event) => event.id === id);
+		logMongoFallback('Error reading event', error);
+		return null;
 	}
 }
 
@@ -145,22 +202,25 @@ export async function createEvent(eventData) {
 	};
 
 	try {
+		await migrateEventsToRedis();
+		const redis = await getRedisClient();
+
+		// Save to MongoDB first
 		const collection = await getEventsCollection();
-		if (!collection) {
-			const events = readLocalEvents();
-			events.push(newEvent);
-			saveLocalEvents(events);
-			return newEvent;
+		if (collection) {
+			await collection.insertOne(newEvent);
 		}
 
-		await collection.insertOne(newEvent);
+		// Cache the new event
+		await redis.set(`${EVENT_CACHE_PREFIX}${newEvent.id}`, JSON.stringify(newEvent), { EX: 3600 });
+
+		// Invalidate events list cache
+		await redis.del(EVENTS_CACHE_KEY);
+
 		return newEvent;
 	} catch (error) {
-		logMongoFallback('Error creating MongoDB event', error);
-		const events = readLocalEvents();
-		events.push(newEvent);
-		saveLocalEvents(events);
-		return newEvent;
+		logMongoFallback('Error creating event', error);
+		return null;
 	}
 }
 
@@ -172,67 +232,55 @@ export async function updateEvent(id, eventData) {
 	};
 
 	try {
+		await migrateEventsToRedis();
+		const redis = await getRedisClient();
+
+		// Update in MongoDB
 		const collection = await getEventsCollection();
-		if (!collection) {
-			return updateLocalEvent(id, update);
+		if (collection) {
+			const result = await collection.findOneAndUpdate(
+				{ id },
+				{ $set: update },
+				{ returnDocument: 'after' }
+			);
+			if (!result) return null;
 		}
 
-		const result = await collection.findOneAndUpdate(
-			{ id },
-			{ $set: update },
-			{ returnDocument: 'after' }
-		);
+		// Update cache
+		await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(update), { EX: 3600 });
 
-		return normalizeEvent(result);
+		// Invalidate events list cache
+		await redis.del(EVENTS_CACHE_KEY);
+
+		return update;
 	} catch (error) {
-		logMongoFallback('Error updating MongoDB event', error);
-		return updateLocalEvent(id, update);
-	}
-}
-
-function updateLocalEvent(id, update) {
-	const events = readLocalEvents();
-	const index = events.findIndex((event) => event.id === id);
-
-	if (index === -1) {
+		logMongoFallback('Error updating event', error);
 		return null;
 	}
-
-	events[index] = {
-		...events[index],
-		...update,
-		id
-	};
-
-	saveLocalEvents(events);
-	return events[index];
 }
 
 export async function deleteEvent(id) {
 	try {
+		await migrateEventsToRedis();
+		const redis = await getRedisClient();
+
+		// Delete from MongoDB
 		const collection = await getEventsCollection();
-		if (!collection) {
-			return deleteLocalEvent(id);
+		let deleted = false;
+		if (collection) {
+			const result = await collection.deleteOne({ id });
+			deleted = result.deletedCount > 0;
 		}
 
-		const result = await collection.deleteOne({ id });
-		return result.deletedCount > 0;
+		// Remove from cache
+		await redis.del(`${EVENT_CACHE_PREFIX}${id}`);
+		await redis.del(EVENTS_CACHE_KEY);
+
+		return deleted;
 	} catch (error) {
-		logMongoFallback('Error deleting MongoDB event', error);
-		return deleteLocalEvent(id);
-	}
-}
-
-function deleteLocalEvent(id) {
-	const events = readLocalEvents();
-	const filteredEvents = events.filter((event) => event.id !== id);
-
-	if (filteredEvents.length === events.length) {
+		logMongoFallback('Error deleting event', error);
 		return false;
 	}
-
-	saveLocalEvents(filteredEvents);
-	return true;
 }
 
 export function validateEvent(data) {
