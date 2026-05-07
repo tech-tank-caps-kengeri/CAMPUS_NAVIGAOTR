@@ -5,7 +5,12 @@ import { isAuthenticated } from '$lib/server/auth.js';
 /** @type {import('./$types').RequestHandler} */
 export async function GET() {
     const events = await getEvents();
-    return json(events);
+    return json(events, {
+        headers: {
+            'Cache-Control': 'public, max-age=300', // Cache for 5 minutes
+            'ETag': `"events-${Date.now()}"` // Simple ETag for browser caching
+        }
+    });
 }
 
 /** @type {import('./$types').RequestHandler} */
