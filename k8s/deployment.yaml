@@ -2,8 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 
 metadata:
-  name: campus-navigator
-  namespace: campus-navigator
+  name: caps-campus-navigator
+  namespace: caps-campus-navigator
 
 spec:
   replicas: 1
