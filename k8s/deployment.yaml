@@ -11,10 +11,13 @@ spec:
   selector:
     matchLabels:
       app: campus-navigator
+
   template:
     metadata:
       labels:
         app: campus-navigator
+      annotations:
+        secrets.infisical.com/auto-reload: "true"  # Infisical auto-redeploy
 
     spec:
       imagePullSecrets:
@@ -31,3 +34,7 @@ spec:
           env:
             - name: NODE_ENV
               value: production
+
+          envFrom:
+            - secretRef:
+                name: campus-navigator-env  # Infisical-managed secret
