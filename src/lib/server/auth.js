@@ -1,10 +1,6 @@
 import crypto from 'crypto';
 import { verifyAdminFromDB } from './db.js';
 
-// Simple admin credentials (in production, use environment variables and hashed passwords)
-const ADMIN_USERNAME = 'admin';
-const ADMIN_PASSWORD = 'adminProd1313$$'; // Change this in production!
-
 // Session storage (in production, use a proper session store like Redis)
 const sessions = new Map();
 
@@ -25,10 +21,10 @@ export async function verifyCredentials(username, password) {
 /**
  * Create a new session for admin
  */
-export function createSession() {
+export function createSession(username) {
     const token = generateSessionToken();
     const session = {
-        username: ADMIN_USERNAME,
+        username,
         createdAt: Date.now(),
         expiresAt: Date.now() + 24 * 60 * 60 * 1000 // 24 hours
     };
