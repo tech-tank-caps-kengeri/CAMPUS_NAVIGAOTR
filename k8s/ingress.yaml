@@ -2,8 +2,8 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 
 metadata:
-  name: caps-campus-navigator
-  namespace: caps-campus-navigator
+  name: campus-navigator
+  namespace: campus-navigator
 
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "20m"
@@ -23,6 +23,6 @@ spec:
 
             backend:
               service:
-                name: caps-campus-navigator
+                name: campus-navigator
                 port:
                   number: 80
