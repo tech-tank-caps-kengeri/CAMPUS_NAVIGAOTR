@@ -2,7 +2,9 @@ stages:
   - build
 
 variables:
-  IMAGE_TAG: registry.gitlab.com/campus-navigator/Campus-Navigator:latest
+  IMAGE_TAG: registry.gitlab.com/campus-navigator/campus-navigator:latest
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
 
 build:
   stage: build
