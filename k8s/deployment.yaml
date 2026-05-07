@@ -22,7 +22,7 @@ spec:
 
       containers:
         - name: caps-campus-navigator
-          image: registry.gitlab.com/campus-navigator/Campus-Navigator:latest
+          image: registry.gitlab.com/campus-navigator/campus-navigator:latest
           imagePullPolicy: Always
 
           ports:
