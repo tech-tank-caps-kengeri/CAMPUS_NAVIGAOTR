@@ -5,7 +5,11 @@ import { isAuthenticated } from '$lib/server/auth.js';
 /** @type {import('./$types').RequestHandler} */
 export async function GET() {
     const events = await getEvents();
-    return json(events);
+    return json(events, {
+        headers: {
+            'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=30'
+        }
+    });
 }
 
 /** @type {import('./$types').RequestHandler} */
