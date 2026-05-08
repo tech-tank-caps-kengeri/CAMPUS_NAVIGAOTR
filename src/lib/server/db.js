@@ -22,23 +22,16 @@ function maskConnectionUrl(url) {
 	}
 }
 
-if (!env.MONGODB_URI) {
-    console.warn('MONGODB_URI check:', JSON.stringify({
-        via_env: env.MONGODB_URI,
-        via_process: process.env.MONGODB_URI,
-        all_mongo_keys: Object.keys(process.env).filter(k => k.includes('MONGO')),
-        all_env_keys: Object.keys(process.env) // log ALL env keys so we can see what's actually there
-    }));
+function getMongoUri() {
+	const uri = env.MONGODB_URI || process.env.MONGODB_URI || process.env.MONGO_URI;
+	if (!uri) {
+		console.warn('MongoDB URI is not configured. Set MONGODB_URI or MONGO_URI to enable MongoDB.');
+		console.debug('Available env keys:', Object.keys(process.env).filter((k) => k.toUpperCase().includes('MONGO') || k.toUpperCase().includes('DB')).join(', '));
+		return null;
+	}
 
-    // Try fallback to process.env directly
-    const fallbackUri = process.env.MONGODB_URI || process.env.MONGO_URI;
-    if (fallbackUri) {
-        console.warn('Found MongoDB URI via process.env fallback:', fallbackUri.substring(0, 20) + '...'); // masked
-        return fallbackUri;
-    }
-
-    console.warn('No MongoDB URI found anywhere. All env keys:', Object.keys(process.env).join(', '));
-    return null;
+	console.info('Using MongoDB URI from environment:', maskConnectionUrl(uri));
+	return uri;
 }
 
 function getDatabaseName(uri) {

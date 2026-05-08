@@ -7,12 +7,7 @@ export async function GET() {
     const events = await getEvents();
     return json(events, {
         headers: {
-<<<<<<< HEAD
             'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=30'
-=======
-            'Cache-Control': 'public, max-age=300', // Cache for 5 minutes
-            'ETag': `"events-${Date.now()}"` // Simple ETag for browser caching
->>>>>>> origin/main
         }
     });
 }
