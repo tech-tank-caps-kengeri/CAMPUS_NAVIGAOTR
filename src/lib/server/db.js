@@ -22,12 +22,23 @@ function maskConnectionUrl(url) {
 	}
 }
 
-function getMongoUri() {
-	if (!env.MONGODB_URI) {
-		console.warn('MONGODB_URI is not configured. MongoDB connections will be disabled.');
-		return null;
-	}
-	return env.MONGODB_URI;
+if (!env.MONGODB_URI) {
+    console.warn('MONGODB_URI check:', JSON.stringify({
+        via_env: env.MONGODB_URI,
+        via_process: process.env.MONGODB_URI,
+        all_mongo_keys: Object.keys(process.env).filter(k => k.includes('MONGO')),
+        all_env_keys: Object.keys(process.env) // log ALL env keys so we can see what's actually there
+    }));
+
+    // Try fallback to process.env directly
+    const fallbackUri = process.env.MONGODB_URI || process.env.MONGO_URI;
+    if (fallbackUri) {
+        console.warn('Found MongoDB URI via process.env fallback:', fallbackUri.substring(0, 20) + '...'); // masked
+        return fallbackUri;
+    }
+
+    console.warn('No MongoDB URI found anywhere. All env keys:', Object.keys(process.env).join(', '));
+    return null;
 }
 
 function getDatabaseName(uri) {
@@ -47,11 +58,14 @@ async function getRedisClient() {
 			: env.REDIS_HOST
 				? env.REDIS_PASSWORD
 					? `redis://:${env.REDIS_PASSWORD}@${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
-					: `redis://${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
+					: `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
 			: 'redis://localhost:6379';
 
 		if (!env.REDIS_URL && !env.REDIS_HOST) {
 			console.warn('Redis connection settings not provided. Falling back to default localhost:6379.');
+			console.warn('process.env.REDIS_HOST:', process.env.REDIS_HOST);
+			console.warn('process.env.REDIS_PORT:', process.env.REDIS_PORT);
+			console.warn('process.env.REDIS_PASSWORD:', process.env.REDIS_PASSWORD);
 		} else {
 			console.info('Connecting to Redis at', maskConnectionUrl(url));
 		}
