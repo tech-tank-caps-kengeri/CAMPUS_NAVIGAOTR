@@ -1,7 +1,14 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { env } from '$env/dynamic/private';
 import { MongoClient } from 'mongodb';
 import { createClient } from 'redis';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const EVENTS_FILE = path.join(__dirname, 'data', 'events.json');
 const COLLECTION_NAME = 'events';
 const EVENTS_CACHE_KEY = 'events';
 const EVENT_CACHE_PREFIX = 'event:';
@@ -10,35 +17,8 @@ let clientPromise;
 let redisClient;
 let lastMongoErrorMessage = '';
 
-function maskConnectionUrl(url) {
-	try {
-		const parsed = new URL(url);
-		if (parsed.password) {
-			parsed.password = '*****';
-		}
-		return parsed.toString();
-	} catch {
-		return url;
-	}
-}
-
-if (!env.MONGODB_URI) {
-    console.warn('MONGODB_URI check:', JSON.stringify({
-        via_env: env.MONGODB_URI,
-        via_process: process.env.MONGODB_URI,
-        all_mongo_keys: Object.keys(process.env).filter(k => k.includes('MONGO')),
-        all_env_keys: Object.keys(process.env) // log ALL env keys so we can see what's actually there
-    }));
-
-    // Try fallback to process.env directly
-    const fallbackUri = process.env.MONGODB_URI || process.env.MONGO_URI;
-    if (fallbackUri) {
-        console.warn('Found MongoDB URI via process.env fallback:', fallbackUri.substring(0, 20) + '...'); // masked
-        return fallbackUri;
-    }
-
-    console.warn('No MongoDB URI found anywhere. All env keys:', Object.keys(process.env).join(', '));
-    return null;
+function getMongoUri() {
+	return env.MONGODB_URI;
 }
 
 function getDatabaseName(uri) {
@@ -53,45 +33,29 @@ function getDatabaseName(uri) {
 
 async function getRedisClient() {
 	if (!redisClient) {
-		const url = env.REDIS_URL
-			? env.REDIS_URL
-			: env.REDIS_HOST
-				? env.REDIS_PASSWORD
-					? `redis://:${env.REDIS_PASSWORD}@${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
-					: `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
-			: 'redis://localhost:6379';
+		const redisConfig = {
+			host: env.REDIS_HOST || 'localhost',
+			port: parseInt(env.REDIS_PORT) || 6379,
+		};
 
-		if (!env.REDIS_URL && !env.REDIS_HOST) {
-			console.warn('Redis connection settings not provided. Falling back to default localhost:6379.');
-			console.warn('process.env.REDIS_HOST:', process.env.REDIS_HOST);
-			console.warn('process.env.REDIS_PORT:', process.env.REDIS_PORT);
-			console.warn('process.env.REDIS_PASSWORD:', process.env.REDIS_PASSWORD);
-		} else {
-			console.info('Connecting to Redis at', maskConnectionUrl(url));
+		if (env.REDIS_PASSWORD) {
+			redisConfig.password = env.REDIS_PASSWORD;
 		}
 
-		redisClient = createClient({ url });
+		redisClient = createClient(redisConfig);
+
 		redisClient.on('error', (err) => console.error('Redis Client Error', err));
-		redisClient.on('connect', () => console.info('Redis client connected successfully'));
-		try {
-			await redisClient.connect();
-		} catch (error) {
-			console.error('Redis connection failed:', error, 'Connection URL:', maskConnectionUrl(url));
-			throw error;
-		}
+
+		await redisClient.connect();
 	}
 	return redisClient;
 }
 
 async function getEventsCollection() {
 	const uri = getMongoUri();
-	if (!uri) {
-		console.warn('Skipping MongoDB events collection because MONGODB_URI is missing.');
-		return null;
-	}
+	if (!uri) return null;
 
 	if (!clientPromise) {
-		console.info('Connecting to MongoDB using', maskConnectionUrl(uri));
 		const client = new MongoClient(uri, {
 			directConnection: env.MONGODB_DIRECT_CONNECTION !== 'false',
 			tls: env.MONGODB_TLS === 'true',
@@ -101,7 +65,6 @@ async function getEventsCollection() {
 		});
 		clientPromise = client.connect().catch((error) => {
 			clientPromise = null;
-			console.error('MongoDB connection failed:', error);
 			throw error;
 		});
 	}
@@ -112,13 +75,9 @@ async function getEventsCollection() {
 
 async function getAdminsCollection() {
 	const uri = getMongoUri();
-	if (!uri) {
-		console.warn('Skipping MongoDB admins collection because MONGODB_URI is missing.');
-		return null;
-	}
+	if (!uri) return null;
 
 	if (!clientPromise) {
-		console.info('Connecting to MongoDB using', maskConnectionUrl(uri));
 		const client = new MongoClient(uri, {
 			directConnection: env.MONGODB_DIRECT_CONNECTION !== 'false',
 			tls: env.MONGODB_TLS === 'true',
@@ -128,7 +87,6 @@ async function getAdminsCollection() {
 		});
 		clientPromise = client.connect().catch((error) => {
 			clientPromise = null;
-			console.error('MongoDB connection failed:', error);
 			throw error;
 		});
 	}
@@ -145,6 +103,35 @@ function logMongoFallback(operation, error) {
 	console.error(`${operation}; using Redis cache: ${message}`);
 }
 
+async function migrateEventsToRedis() {
+	try {
+		const redis = await getRedisClient();
+		const cached = await redis.get(EVENTS_CACHE_KEY);
+		if (cached) return; // Already migrated
+
+		// Load from JSON file
+		let events = [];
+		try {
+			const data = fs.readFileSync(EVENTS_FILE, 'utf-8');
+			events = JSON.parse(data);
+		} catch (error) {
+			console.log('No local events file found, starting fresh');
+		}
+
+		// Store in Redis
+		await redis.set(EVENTS_CACHE_KEY, JSON.stringify(events), { EX: 3600 }); // Cache for 1 hour
+
+		// Store individual events
+		for (const event of events) {
+			await redis.set(`${EVENT_CACHE_PREFIX}${event.id}`, JSON.stringify(event), { EX: 3600 });
+		}
+
+		console.log(`Migrated ${events.length} events to Redis`);
+	} catch (error) {
+		console.error('Error migrating events to Redis:', error);
+	}
+}
+
 function normalizeEvent(event) {
 	if (!event) return null;
 	const { _id, ...rest } = event;
@@ -153,12 +140,14 @@ function normalizeEvent(event) {
 
 export async function getEvents() {
 	try {
+		await migrateEventsToRedis();
 		const redis = await getRedisClient();
 		const cached = await redis.get(EVENTS_CACHE_KEY);
 		if (cached) {
 			return JSON.parse(cached);
 		}
 
+		// Fallback to MongoDB if no cache
 		const collection = await getEventsCollection();
 		if (!collection) {
 			return [];
@@ -167,6 +156,7 @@ export async function getEvents() {
 		const events = await collection.find({}).sort({ createdAt: -1 }).toArray();
 		const normalizedEvents = events.map(normalizeEvent);
 
+		// Cache the result
 		await redis.set(EVENTS_CACHE_KEY, JSON.stringify(normalizedEvents), { EX: 3600 });
 		return normalizedEvents;
 	} catch (error) {
@@ -177,18 +167,22 @@ export async function getEvents() {
 
 export async function getEventById(id) {
 	try {
+		await migrateEventsToRedis();
 		const redis = await getRedisClient();
 		const cached = await redis.get(`${EVENT_CACHE_PREFIX}${id}`);
 		if (cached) {
 			return JSON.parse(cached);
 		}
 
+		// Fallback to MongoDB
 		const collection = await getEventsCollection();
 		if (!collection) {
 			return null;
 		}
 
 		const event = normalizeEvent(await collection.findOne({ id }));
+
+		// Cache the result
 		if (event) {
 			await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(event), { EX: 3600 });
 		}
@@ -208,20 +202,21 @@ export async function createEvent(eventData) {
 	};
 
 	try {
+		await migrateEventsToRedis();
 		const redis = await getRedisClient();
-		const collection = await getEventsCollection();
 
+		// Save to MongoDB first
+		const collection = await getEventsCollection();
 		if (collection) {
 			await collection.insertOne(newEvent);
-			await redis.del(EVENTS_CACHE_KEY);
-		} else {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			const list = cached ? JSON.parse(cached) : [];
-			list.unshift(newEvent);
-			await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
 		}
 
+		// Cache the new event
 		await redis.set(`${EVENT_CACHE_PREFIX}${newEvent.id}`, JSON.stringify(newEvent), { EX: 3600 });
+
+		// Invalidate events list cache
+		await redis.del(EVENTS_CACHE_KEY);
+
 		return newEvent;
 	} catch (error) {
 		logMongoFallback('Error creating event', error);
@@ -237,34 +232,27 @@ export async function updateEvent(id, eventData) {
 	};
 
 	try {
+		await migrateEventsToRedis();
 		const redis = await getRedisClient();
-		const collection = await getEventsCollection();
-		let updated = null;
 
+		// Update in MongoDB
+		const collection = await getEventsCollection();
 		if (collection) {
 			const result = await collection.findOneAndUpdate(
 				{ id },
 				{ $set: update },
 				{ returnDocument: 'after' }
 			);
-			if (!result?.value) return null;
-			updated = normalizeEvent(result.value);
-		} else {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			const list = cached ? JSON.parse(cached) : [];
-			const index = list.findIndex((event) => event.id === id);
-			if (index === -1) return null;
-			list[index] = update;
-			await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
-			updated = update;
+			if (!result) return null;
 		}
 
+		// Update cache
 		await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(update), { EX: 3600 });
-		if (collection) {
-			await redis.del(EVENTS_CACHE_KEY);
-		}
 
-		return updated;
+		// Invalidate events list cache
+		await redis.del(EVENTS_CACHE_KEY);
+
+		return update;
 	} catch (error) {
 		logMongoFallback('Error updating event', error);
 		return null;
@@ -273,25 +261,21 @@ export async function updateEvent(id, eventData) {
 
 export async function deleteEvent(id) {
 	try {
+		await migrateEventsToRedis();
 		const redis = await getRedisClient();
+
+		// Delete from MongoDB
 		const collection = await getEventsCollection();
 		let deleted = false;
-
 		if (collection) {
 			const result = await collection.deleteOne({ id });
 			deleted = result.deletedCount > 0;
-			await redis.del(EVENTS_CACHE_KEY);
-		} else {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			const list = cached ? JSON.parse(cached) : [];
-			const filtered = list.filter((event) => event.id !== id);
-			deleted = filtered.length !== list.length;
-			if (deleted) {
-				await redis.set(EVENTS_CACHE_KEY, JSON.stringify(filtered), { EX: 3600 });
-			}
 		}
 
+		// Remove from cache
 		await redis.del(`${EVENT_CACHE_PREFIX}${id}`);
+		await redis.del(EVENTS_CACHE_KEY);
+
 		return deleted;
 	} catch (error) {
 		logMongoFallback('Error deleting event', error);
@@ -323,23 +307,15 @@ export async function initializeAdmin() {
 		const collection = await getAdminsCollection();
 		if (!collection) return;
 
-		const username = env.ADMIN_USERNAME;
-		const password = env.ADMIN_PASSWORD;
-
-		if (!username || !password) {
-			console.log('ADMIN_USERNAME and ADMIN_PASSWORD are not configured; skipping admin auto-creation.');
-			return;
-		}
-
-		const adminExists = await collection.findOne({ username });
+		const adminExists = await collection.findOne({ username: 'admin' });
 		if (!adminExists) {
 			await collection.insertOne({
-				username,
-				password,
-				isActive: false,
+				username: 'admin',
+				password: 'adminProd1313$$', // In production this should be hashed
+				isActive: false, // Flag must be turned on in DB to allow login
 				createdAt: new Date().toISOString()
 			});
-			console.log('Admin user created in DB. Please set isActive: true to allow login.');
+			console.log('Dummy admin created in DB. Please set isActive: true to allow login.');
 		}
 	} catch (error) {
 		console.error('Error initializing admin:', error);
