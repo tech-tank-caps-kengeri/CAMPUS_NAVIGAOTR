@@ -1,10 +1,10 @@
 stages:
   - build
+  - deploy
 
 variables:
-  IMAGE_TAG: registry.gitlab.com/campus-navigator/campus-navigator:latest
-  DOCKER_HOST: tcp://docker:2375
-  DOCKER_TLS_CERTDIR: ""
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  IMAGE_NAME: registry.gitlab.com/campus-navigator/campus-navigator
 
 build:
   stage: build
@@ -23,8 +23,20 @@ build:
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --build-arg VITE_MAPBOX_TOKEN="$VITE_MAPBOX_TOKEN" \
-        -t $IMAGE_TAG \
+        -t $IMAGE_NAME:$IMAGE_TAG \
         --push .
+
+  only:
+    - main
+
+deploy:
+  stage: deploy
+
+  tags:
+    - shell
+
+  script:
+    - kubectl set image deployment/campus-navigator campus-navigator=$IMAGE_NAME:$IMAGE_TAG -n campus-navigator
 
   only:
     - main
