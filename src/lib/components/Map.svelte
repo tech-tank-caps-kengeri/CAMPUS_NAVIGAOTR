@@ -738,8 +738,8 @@
 	/* Floating Recenter Button (G-Maps Style) */
 	.recenter-btn {
 		position: absolute;
-		bottom: 120px; /* Elevated to sit above bottom sheet/nav bar */
-		right: 20px;
+		bottom: 45px; /* Positioned above the Mapbox info icon */
+		right: 10px; /* Moved to the right corner */
 		width: 52px;
 		height: 52px;
 		background: rgba(255, 255, 255, 0.9);
@@ -773,11 +773,11 @@
 		transform: scale(0.9);
 	}
 
-	/* Desktop adjustment for recenter */
+	/* Desktop adjustment for recenter - keep it in the corner */
 	@media (min-width: 769px) {
 		.recenter-btn {
-			bottom: 30px;
-			right: 420px; /* Positioned relative to the wider sidebar */
+			bottom: 45px;
+			right: 10px;
 		}
 	}
 

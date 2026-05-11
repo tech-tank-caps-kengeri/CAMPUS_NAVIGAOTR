@@ -238,6 +238,7 @@
 		border-radius: 24px;
 		padding: 0;
 		cursor: pointer;
+		right: 60px; /* Moved left to avoid overlapping Mapbox controls */
 	}
 
 	.sidebar-container.minimized .content-wrapper {
@@ -694,20 +695,25 @@
 			left: 0;
 			bottom: 0;
 			width: 100%;
-			height: 70vh;
+			height: 50vh;
 			border-radius: 32px 32px 0 0;
 			transform: translateY(0);
 		}
 
 		.sidebar-container.minimized {
-			transform: translateY(calc(70vh - 40px)); /* Lower than before, just the handle visible */
-			width: 100%;
-			height: 70vh;
-			border-radius: 32px 32px 0 0;
+			transform: none;
+			bottom: 20px;
+			left: 20px;
+			right: auto;
+			width: 150px;
+			height: 48px;
+			border-radius: 24px;
+			background: var(--bg-glass);
+			box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
 		}
 
 		.sidebar-container.minimized .expand-pill {
-			display: none; /* Keep handle for mobile */
+			display: flex; /* Show the floating pill on mobile */
 		}
 
 		.sidebar-container.minimized .content-wrapper {
@@ -735,17 +741,11 @@
 		}
 
 		.sheet-handle {
-			display: block;
-			width: 50px;
-			height: 6px;
-			background: rgba(0, 0, 0, 0.1);
-			margin: 12px auto;
-			border-radius: 10px;
-			cursor: pointer;
+			display: none; /* Hide handle when floating pill is used */
 		}
 
 		.content-wrapper {
-			padding: 0 24px 24px 24px;
+			padding: 24px;
 		}
 
 		.sidebar-header h2 {
