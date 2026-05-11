@@ -172,7 +172,11 @@
 									<button class="go-btn">Go</button>
 								</div>
 							{:else}
-								<p class="empty-state">No events found today.</p>
+								<div class="empty-state">
+									<div class="empty-icon">🗓️</div>
+									<p>No events found today.</p>
+									<span>Check back later for new updates!</span>
+								</div>
 							{/each}
 						</div>
 					</section>

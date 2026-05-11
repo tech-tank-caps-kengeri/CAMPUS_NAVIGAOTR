@@ -26,18 +26,20 @@
 		'Devadan Block',
 		'Block 5',
 		'Block 6',
-		'Architecture Block'
+		'Architecture Block',
+		'Devdan Block'
 	];
 
 	// Dummy data for blocks
 	const SubVenues = {
 		'Block 1': ['Auditorium', 'MBA Library', 'Admissions Office'],
-		'Block 2': ['Seminar Hall', "Dean's Office", 'Faculty Cabins'],
-		'Block 3': ['Auditorium', 'Health Center'],
-		'Block 4': ['Library', 'South Canteen', 'Stationery Shop', 'Gym'],
+		'Block 2': ['Seminar Hall', "Dean's Office", 'Faculty Cabins', 'SWO Office', 'Electronics Lab'],
+		'Block 3': ['Auditorium', 'Health Center', 'CAPS Office', 'Electric Lab', 'Placement Office'],
+		'Block 4': ['Library', 'South Canteen', 'Nandhi', 'Lake View', 'Stationery Shop', 'Gym'],
 		'Block 5': ['Incubation Cell', 'LG Labs', 'Centre of Excellence'],
-		'Block 6': ['Physics Lab', 'Mech Labs'],
-		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block']
+		'Block 6': ['Physics Lab', 'Mech Labs', 'Civil Lab'],
+		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Auditorium'],
+		'Devdan Block': ['Auditorium', 'Amogha hall']
 	};
 
 	function getSubVenues(blockName) {
@@ -107,7 +109,7 @@
 		<img src="/caps-logo.png" alt="CAPS - Centre for Academic and Professional Support" />
 		<div class="brand-copy">
 			<strong>Campus Navigator</strong>
-			<span>Centre for Academic and Professional Support</span>
+			<!--<span>Centre for Academic and Professional Support</span>-->
 		</div>
 	</header>
 
@@ -156,23 +158,25 @@
 		z-index: 1300;
 		display: flex;
 		align-items: center;
-		gap: 14px;
-		width: min(420px, calc(100vw - 440px));
-		min-width: 320px;
+		gap: 12px;
+		width: auto;
+		max-width: min(440px, calc(100vw - 460px));
+		min-width: fit-content;
 		box-sizing: border-box;
-		padding: 12px 16px;
+		padding: 10px 14px;
 		border: 1px solid rgba(255, 255, 255, 0.34);
-		border-radius: 8px;
-		background: rgba(255, 255, 255, 0.92);
-		box-shadow: 0 18px 45px rgba(0, 0, 0, 0.18);
+		border-radius: 12px;
+		background: rgba(255, 255, 255, 0.94);
+		box-shadow: 0 12px 35px rgba(0, 0, 0, 0.15);
 		backdrop-filter: blur(18px);
 		-webkit-backdrop-filter: blur(18px);
 		color: #073a60;
+		transition: all 0.3s ease;
 	}
 
 	.brand-bar img {
-		width: 170px;
-		max-width: 46%;
+		width: 150px;
+		max-width: 50%;
 		height: auto;
 		object-fit: contain;
 		display: block;
@@ -181,10 +185,11 @@
 	.brand-copy {
 		display: flex;
 		flex-direction: column;
-		gap: 3px;
+		gap: 2px;
 		min-width: 0;
-		border-left: 1px solid rgba(7, 58, 96, 0.18);
-		padding-left: 14px;
+		border-left: 1px solid rgba(7, 58, 96, 0.15);
+		padding-left: 12px;
+		flex-shrink: 1;
 	}
 
 	.brand-copy strong {
@@ -202,9 +207,8 @@
 
 	@media (max-width: 900px) {
 		.brand-bar {
-			width: calc(100vw - 40px);
+			max-width: calc(100vw - 80px); /* Leave space for map controls */
 			min-width: 0;
-			right: 20px;
 		}
 	}
 
@@ -212,27 +216,26 @@
 		.brand-bar {
 			top: 12px;
 			left: 12px;
-			right: 12px;
-			width: calc(100vw - 24px);
-			padding: 10px 12px;
-			gap: 10px;
+			max-width: calc(100vw - 70px);
+			padding: 8px 10px;
+			gap: 8px;
 		}
 
 		.brand-bar img {
-			width: 124px;
-			max-width: 44%;
+			width: 110px;
+			max-width: 48%;
 		}
 
 		.brand-copy {
-			padding-left: 10px;
+			padding-left: 8px;
 		}
 
 		.brand-copy strong {
-			font-size: 15px;
+			font-size: 14px;
 		}
 
 		.brand-copy span {
-			font-size: 10px;
+			font-size: 9px;
 		}
 	}
 </style>
