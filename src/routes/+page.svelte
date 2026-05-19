@@ -3,6 +3,7 @@
 	import Map from '$lib/components/Map.svelte';
 	import EventsSidebar from '$lib/components/EventsSidebar.svelte';
 	import SubVenuePopup from '$lib/components/SubVenuePopup.svelte';
+	import SearchBar from '$lib/components/SearchBar.svelte';
 
 	let mapComponent;
 
@@ -10,12 +11,16 @@
 	let showSubVenuePopup = false;
 	let selectedBlockName = '';
 	let currentSubVenues = [];
+	let searchableItems = [];
+	let highlightedVenue = '';
 
 	// Navigation state
 	let isNavigating = false;
 	let isManualLocation = false;
 	let currentDestinationName = '';
 	let arrivalInfo = null;
+	let sidebarMinimized = false;
+	let sidebarHovered = false;
 
 	// Whitelist of blocks allowed to show the popup
 	const allowedBlocks = [
@@ -32,13 +37,53 @@
 
 	// Dummy data for blocks
 	const SubVenues = {
-		'Block 1': ['Auditorium', 'MBA Library', 'Admissions Office'],
-		'Block 2': ['Seminar Hall', "Dean's Office", 'Faculty Cabins', 'SWO Office', 'Electronics Lab'],
-		'Block 3': ['Auditorium', 'Health Center', 'CAPS Office', 'Electric Lab', 'Placement Office'],
-		'Block 4': ['Library', 'South Canteen', 'Nandhi', 'Lake View', 'Stationery Shop', 'Gym'],
-		'Block 5': ['Incubation Cell', 'LG Labs', 'Centre of Excellence'],
-		'Block 6': ['Physics Lab', 'Mech Labs', 'Civil Lab'],
-		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Auditorium'],
+		'Block 1': [
+			'Auditorium',
+			'MBA Library',
+			'Admissions Office',
+			'Accounts Office',
+			'Conference rooms',
+			'Chemistry Lab'
+		],
+		'Block 2': [
+			'Seminar Hall',
+			'Seminar Hall',
+			'IT Services',
+			"Dean's Office",
+			'Faculty Cabins',
+			'SWO Office',
+			'Electronics Lab'
+		],
+		'Block 3': [
+			'Auditorium',
+			'Health Center',
+			'CAPS Office',
+			'Electric Lab',
+			'Placement Office',
+			'GD Room',
+			'Sports Department',
+			'Music Room',
+			'Amogha Hall'
+		],
+		'Block 4': [
+			'Library',
+			'South Canteen',
+			'Nandhi',
+			'Lake View',
+			'Stationery Shop',
+			'Gym',
+			'Dance Studio'
+		],
+		'Block 5': [
+			'Incubation Cell',
+			'LG Labs',
+			'Centre of Excellence',
+			'Happiness Hub',
+			'Examination Office',
+			'Seminar Hall'
+		],
+		'Block 6': ['Physics Lab', 'Mech Labs', 'Civil Lab', 'Engineering Labs'],
+		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Seminar Hall'],
 		'Devdan Block': ['Auditorium', 'Amogha hall']
 	};
 
@@ -79,6 +124,106 @@
 		if (mapComponent) mapComponent.handleRecenter();
 	}
 
+	onMount(async () => {
+		try {
+			const res = await fetch('/map_main.geojson');
+			const data = await res.json();
+
+			// Extract places from geojson
+			const geojsonItems = data.features
+				.filter((f) => f.properties && f.properties.name)
+				.map((f) => {
+					let coords = null;
+					const dest = f.properties.destination;
+
+					if (dest) {
+						try {
+							const parsedDest = typeof dest === 'string' ? JSON.parse(dest) : dest;
+							if (Array.isArray(parsedDest) && parsedDest.length >= 2) {
+								coords = [Number(parsedDest[0]), Number(parsedDest[1])];
+							}
+						} catch (err) {
+							console.warn('Error parsing destination:', err);
+						}
+					}
+
+					if (!coords && f.geometry) {
+						if (f.geometry.type === 'Point') {
+							coords = f.geometry.coordinates;
+						} else if (f.geometry.type === 'Polygon') {
+							const coordinates = f.geometry.coordinates[0];
+							const firstCoord = coordinates[0];
+							coords = Array.isArray(firstCoord) ? firstCoord.slice(0, 2) : firstCoord;
+						}
+					}
+
+					return {
+						name: f.properties.name,
+						type: 'building',
+						coordinates: coords,
+						properties: f.properties
+					};
+				})
+				.filter((item) => item.coordinates !== null);
+
+			// Create sub-venues items
+			const subVenueItems = [];
+			Object.entries(SubVenues).forEach(([blockName, venues]) => {
+				const parentBlock = geojsonItems.find(
+					(item) => item.name.toLowerCase() === blockName.toLowerCase()
+				);
+				const coords = parentBlock ? parentBlock.coordinates : null;
+
+				venues.forEach((venueName) => {
+					subVenueItems.push({
+						name: venueName,
+						type: 'subvenue',
+						parentBlock: blockName,
+						coordinates: coords
+					});
+				});
+			});
+
+			searchableItems = [...geojsonItems, ...subVenueItems];
+		} catch (err) {
+			console.error('Error loading geojson for search:', err);
+		}
+	});
+
+	function handleSelectItem(event) {
+		const item = event.detail;
+		if (!item || !item.coordinates) return;
+
+		console.log('Selected item from search:', item);
+
+		// Focus the map on coordinates
+		if (mapComponent && mapComponent.focusOnLocation) {
+			mapComponent.focusOnLocation(item.coordinates, item.name);
+		} else if (mapComponent && mapComponent.navigateTo) {
+			mapComponent.navigateTo(item.coordinates, item.name);
+		}
+
+		// Handle sub-venue and popup display
+		if (item.type === 'subvenue') {
+			selectedBlockName = item.parentBlock;
+			currentSubVenues = getSubVenues(item.parentBlock) || [];
+			highlightedVenue = item.name;
+			showSubVenuePopup = true;
+		} else {
+			// It's a building
+			const isAllowed = allowedBlocks.some((b) => b.toLowerCase() === item.name.toLowerCase());
+			if (isAllowed) {
+				selectedBlockName = item.name;
+				currentSubVenues = getSubVenues(item.name) || [];
+				highlightedVenue = '';
+				showSubVenuePopup = true;
+			} else {
+				showSubVenuePopup = false;
+				highlightedVenue = '';
+			}
+		}
+	}
+
 	function handleBlockSelection(event) {
 		const { name } = event.detail;
 
@@ -88,6 +233,7 @@
 		if (isAllowed) {
 			selectedBlockName = name;
 			currentSubVenues = getSubVenues(name);
+			highlightedVenue = ''; // Clear highlight on manual map click
 			showSubVenuePopup = true;
 		} else {
 			showSubVenuePopup = false;
@@ -96,6 +242,20 @@
 
 	function closeSubVenuePopup() {
 		showSubVenuePopup = false;
+		highlightedVenue = ''; // Clear highlight
+	}
+
+	function handleSelectVenue(venueName) {
+		const parentBlock = searchableItems.find(
+			(item) =>
+				item.name.toLowerCase() === selectedBlockName.toLowerCase() && item.type === 'building'
+		);
+		const coords = parentBlock ? parentBlock.coordinates : null;
+
+		if (coords) {
+			handleNavigation(coords, venueName);
+			highlightedVenue = venueName;
+		}
 	}
 </script>
 
@@ -113,6 +273,15 @@
 		</div>
 	</header>
 
+	<SearchBar
+		{sidebarMinimized}
+		{sidebarHovered}
+		{searchableItems}
+		{isNavigating}
+		on:selectItem={handleSelectItem}
+		on:search={(e) => console.log('Search:', e.detail)}
+	/>
+
 	<Map
 		bind:this={mapComponent}
 		bind:isNavigating
@@ -127,13 +296,17 @@
 		{isNavigating}
 		destinationName={currentDestinationName}
 		bind:arrivalInfo
+		bind:isMinimized={sidebarMinimized}
+		bind:isHovered={sidebarHovered}
 		onStopNavigation={handleStopNavigation}
 	/>
 	<SubVenuePopup
 		visible={showSubVenuePopup}
 		blockName={selectedBlockName}
 		subVenues={currentSubVenues}
+		{highlightedVenue}
 		onClose={closeSubVenuePopup}
+		on:selectVenue={(e) => handleSelectVenue(e.detail)}
 	/>
 </div>
 
@@ -175,9 +348,8 @@
 	}
 
 	.brand-bar img {
-		width: 150px;
-		max-width: 50%;
-		height: auto;
+		height: 32px; /* Set height instead of width to prevent stretching */
+		width: auto;
 		object-fit: contain;
 		display: block;
 	}
@@ -185,7 +357,7 @@
 	.brand-copy {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0px;
 		min-width: 0;
 		border-left: 1px solid rgba(7, 58, 96, 0.15);
 		padding-left: 12px;
@@ -212,18 +384,18 @@
 		}
 	}
 
-	@media (max-width: 520px) {
+	@media (max-width: 768px) {
 		.brand-bar {
 			top: 12px;
 			left: 12px;
 			max-width: calc(100vw - 70px);
-			padding: 8px 10px;
+			padding: 6px 10px; /* Reduced padding for compact mobile height */
 			gap: 8px;
 		}
 
 		.brand-bar img {
-			width: 110px;
-			max-width: 48%;
+			height: 22px; /* Prevent stretched logos on mobile */
+			width: auto;
 		}
 
 		.brand-copy {
@@ -231,11 +403,11 @@
 		}
 
 		.brand-copy strong {
-			font-size: 14px;
+			font-size: 13px; /* Slightly reduced font size for Campus Navigator heading */
 		}
 
 		.brand-copy span {
-			font-size: 9px;
+			font-size: 8px;
 		}
 	}
 </style>

@@ -104,6 +104,33 @@
 		}
 	}
 
+	export function focusOnLocation(targetCoords, locationName = 'Location') {
+		if (!map || !mapboxgl) return;
+
+		// Fly to coordinates
+		map.flyTo({
+			center: targetCoords,
+			zoom: 19,
+			pitch: CONFIG.DEFAULT_PITCH,
+			bearing: 0,
+			speed: 1.2,
+			curve: 1.42
+		});
+
+		// Create popup at location
+		new mapboxgl.Popup({ offset: 25 })
+			.setLngLat(targetCoords)
+			.setHTML(
+				`<b>${locationName}</b><br><button id="btn-go-search" class="popup-btn">Go Here</button>`
+			)
+			.addTo(map);
+
+		setTimeout(() => {
+			const btn = document.getElementById('btn-go-search');
+			if (btn) btn.onclick = () => navigateTo(targetCoords, locationName);
+		}, 50);
+	}
+
 	/* ---------------------------------------------------------
      LIFECYCLE
   --------------------------------------------------------- */
@@ -507,14 +534,15 @@
 			}
 		});
 
+		const isMobile = window.innerWidth < 768;
 		map.addLayer({
 			id: 'campus-labels',
 			type: 'symbol',
 			source: 'campus',
 			layout: {
 				'text-field': ['get', 'name'],
-				'text-size': 13,
-				'text-offset': [0, 1],
+				'text-size': isMobile ? 10 : 13,
+				'text-offset': isMobile ? [0, 1.5] : [0, 1],
 				'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold']
 			},
 			paint: {
@@ -771,6 +799,20 @@
 
 	.recenter-btn:active {
 		transform: scale(0.9);
+	}
+
+	@media (max-width: 768px) {
+		.recenter-btn {
+			bottom: 16px; /* Perfect vertical center alignment with bottom controls row */
+			right: 16px;
+			width: 40px; /* Reduced by ~20% for mobile scaling */
+			height: 40px;
+			box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12); /* Clean, subtle shadow */
+		}
+
+		.recenter-btn .icon {
+			font-size: 20px; /* Scaled down icon size */
+		}
 	}
 
 	/* Desktop adjustment for recenter - keep it in the corner */
