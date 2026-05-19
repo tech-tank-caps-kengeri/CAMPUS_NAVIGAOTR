@@ -9,7 +9,8 @@
 	let events = [];
 	let blocks = [];
 	export let arrivalInfo = null; // { name: '...' } when arrived
-	let isMinimized = false; // For mobile bottom sheet
+	export let isMinimized = false; // For mobile bottom sheet
+	export let isHovered = false; // Tracks if the mouse is over the sidebar
 	let isLoading = true;
 
 	onMount(async () => {
@@ -87,7 +88,13 @@
 	}
 </script>
 
-<div class="sidebar-container" class:navigating={isNavigating} class:minimized={isMinimized}>
+<div
+	class="sidebar-container"
+	class:navigating={isNavigating}
+	class:minimized={isMinimized}
+	on:mouseenter={() => (isHovered = true)}
+	on:mouseleave={() => (isHovered = false)}
+>
 	{#if isNavigating}
 		<!-- Unified Navigation Bar (Restored & Improved) -->
 		<div class="nav-bar-unified">
@@ -706,18 +713,19 @@
 
 		.sidebar-container.minimized {
 			transform: none;
-			bottom: 20px;
-			left: 20px;
+			bottom: 16px; /* Perfect centerline alignment */
+			left: 16px;
 			right: auto;
-			width: 150px;
-			height: 48px;
-			border-radius: 24px;
+			width: 140px; /* Reduced by ~10% for mobile compacting */
+			height: 40px; /* Compact height */
+			border-radius: 20px;
 			background: var(--bg-glass);
-			box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+			box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12); /* Matching shadow style */
 		}
 
 		.sidebar-container.minimized .expand-pill {
-			display: flex; /* Show the floating pill on mobile */
+			display: flex;
+			font-size: 11px; /* Scaled down labels */
 		}
 
 		.sidebar-container.minimized .content-wrapper {
@@ -725,7 +733,7 @@
 		}
 
 		.sidebar-container.navigating {
-			bottom: 30px;
+			bottom: 16px; /* Center-aligned with bottom controls row */
 			left: 16px;
 			right: 16px;
 			width: auto;
@@ -735,13 +743,24 @@
 		.nav-bar-unified {
 			width: 100%;
 			justify-content: space-between;
-			padding: 16px;
-			border-radius: 24px;
+			padding: 4px 4px 4px 12px; /* Snug, visually balanced margins */
+			border-radius: 20px;
+		}
+
+		.nav-label {
+			font-size: 8px; /* Micro label scale */
 		}
 
 		.nav-target {
-			max-width: 180px;
-			font-size: 18px;
+			max-width: 150px;
+			font-size: 13px; /* Scaled down target title font-size */
+		}
+
+		.stop-btn {
+			height: 28px; /* Ultra-compact action button height */
+			padding: 0 12px;
+			font-size: 10px; /* Scaled down button text scale */
+			border-radius: 14px;
 		}
 
 		.sheet-handle {
