@@ -39,27 +39,26 @@
 	const SubVenues = {
 		'Block 1': [
 			'Auditorium',
-			'MBA Library',
-			'Admissions Office',
+			'Library',
 			'Accounts Office',
-			'Conference rooms',
-			'Chemistry Lab'
+			'Conference rooms'
+			//'Chemistry Lab'
 		],
 		'Block 2': [
 			'Seminar Hall',
 			'Seminar Hall',
 			'IT Services',
-			"Dean's Office",
-			'Faculty Cabins',
+			//"Dean's Office",
+			//'Faculty Cabins',
 			'SWO Office',
-			'Electronics Lab'
+			//'Electronics Lab'
 		],
 		'Block 3': [
 			'Auditorium',
 			'Health Center',
 			'CAPS Office',
-			'Electric Lab',
-			'Placement Office',
+			//'Electric Lab',
+			//'Placement Office',
 			'GD Room',
 			'Sports Department',
 			'Music Room',
@@ -75,8 +74,8 @@
 			'Dance Studio'
 		],
 		'Block 5': [
-			'Incubation Cell',
-			'LG Labs',
+			//'Incubation Cell',
+			//'LG Labs',
 			'Centre of Excellence',
 			'Happiness Hub',
 			'Examination Office',
@@ -84,7 +83,7 @@
 		],
 		'Block 6': ['Physics Lab', 'Mech Labs', 'Civil Lab', 'Engineering Labs'],
 		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Seminar Hall'],
-		'Devdan Block': ['Auditorium', 'Amogha hall']
+		'Devdan Block': ['Auditorium']
 	};
 
 	function getSubVenues(blockName) {
