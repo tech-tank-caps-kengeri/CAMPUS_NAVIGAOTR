@@ -13,20 +13,20 @@
 	// Structured floor definitions for blocks (e.g. Block 1)
 	const blockFloors = {
 		'Block 1': {
-			'Ground Floor': ['Chemistry Lab'],
-			'First Floor': ['Conference rooms', 'Admissions Office', 'Accounts Office'],
+			//'Ground Floor': ['Chemistry Lab'],
+			'First Floor': ['Conference rooms', 'Accounts Office'],
 			'Second Floor': ['Auditorium', 'MBA Library']
 		},
 		'Block 2': {
 			'Ground Floor': ['IT Services'],
 			'First Floor': ['SWO office'],
-			'Second Floor': ['Computer lab'],
-			'Third Floor': ['Seminar Hall', 'Electronics Lab'],
+			//'Second Floor': ['Computer lab'],
+			'Third Floor': ['Seminar Hall'],
 			'Fourth Floor': ['Seminar Hall']
 		},
 		'Block 3': {
 			'Ground Floor': ['Health Center'],
-			'First Floor': ['CAPS office', 'Sports Department'],
+			'First Floor': ['GD Room', 'CAPS office', 'Sports Department'],
 			'Fourth Floor': ['Auditorium', 'Music Room', 'Amogha Hall']
 		},
 		'Block 4': {
