@@ -193,6 +193,13 @@
 			loadCampusLayers();
 			loadTerrainAndSky();
 			// loadEventMarker(); // REMOVED HARDCODED MARKER
+						const layers = map.getStyle().layers;
+
+layers.forEach((layer) => {
+	if (layer.type === 'symbol' && layer.id !== 'campus-labels') {
+		map.setLayoutProperty(layer.id, 'visibility', 'none');
+	}
+});
 			startLiveTracking();
 			dispatch('ready');
 		});
