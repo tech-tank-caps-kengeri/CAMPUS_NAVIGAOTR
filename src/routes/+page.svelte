@@ -32,7 +32,9 @@
 		'Block 5',
 		'Block 6',
 		'Architecture Block',
-		'Devdan Block'
+		'Devdan Block',
+		'KNS / Bandstand',
+		'CCD'
 	];
 
 	// Dummy data for blocks
@@ -50,7 +52,7 @@
 			'IT Services',
 			//"Dean's Office",
 			//'Faculty Cabins',
-			'SWO Office',
+			'SWO Office'
 			//'Electronics Lab'
 		],
 		'Block 3': [
@@ -83,7 +85,9 @@
 		],
 		'Block 6': ['Physics Lab', 'Mech Labs', 'Civil Lab', 'Engineering Labs'],
 		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Seminar Hall'],
-		'Devdan Block': ['Auditorium']
+		'Devdan Block': ['Auditorium'],
+		'KNS / Bandstand': ['KNS Bakes & Treats', 'Bandstand Seating'],
+		CCD: ['Coffee & Beverages']
 	};
 
 	function getSubVenues(blockName) {

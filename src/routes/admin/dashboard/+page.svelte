@@ -10,6 +10,8 @@
 
 	// Predefined campus locations from GeoJSON
 	const PREDEFINED_LOCATIONS = [
+		{ name: 'Amphitheatre 1', coords: [77.43805, 12.8617] },
+		{ name: 'Amphitheatre 2', coords: [77.438, 12.8613] },
 		{ name: 'Basketball 1', coords: [77.43716007569962, 12.86190057440364] },
 		{ name: 'Basketball 2', coords: [77.43695467133065, 12.86180364615626] },
 		{ name: 'Block 4', coords: [77.43917124814757, 12.86282069368337] },
