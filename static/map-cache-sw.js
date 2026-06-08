@@ -1,5 +1,5 @@
 const MAPBOX_CACHE = 'caps-mapbox-cache-v1';
-const STATIC_CACHE = 'caps-static-cache-v1';
+const STATIC_CACHE = 'caps-static-cache-v2';
 const MAX_MAPBOX_CACHE_ITEMS = 450;
 
 const MAPBOX_HOSTS = new Set(['api.mapbox.com', 'a.tiles.mapbox.com', 'b.tiles.mapbox.com']);
@@ -39,7 +39,7 @@ self.addEventListener('fetch', (event) => {
 	const url = new URL(event.request.url);
 
 	if (url.origin === self.location.origin && url.pathname === '/map_main.geojson') {
-		event.respondWith(cacheFirst(event.request, STATIC_CACHE, event.request));
+		event.respondWith(networkFirst(event.request, STATIC_CACHE, event.request));
 		return;
 	}
 
@@ -73,6 +73,21 @@ async function cacheFirst(networkRequest, cacheName, cacheRequest) {
 	}
 
 	return response;
+}
+
+async function networkFirst(networkRequest, cacheName, cacheRequest) {
+	const cache = await caches.open(cacheName);
+	try {
+		const response = await fetch(networkRequest);
+		if (response && response.ok) {
+			await cache.put(cacheRequest, response.clone());
+		}
+		return response;
+	} catch (err) {
+		const cached = await cache.match(cacheRequest);
+		if (cached) return cached;
+		throw err;
+	}
 }
 
 async function trimCache(cache, maxItems) {
