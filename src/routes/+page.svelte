@@ -69,11 +69,16 @@
 		'Block 4': [
 			'Library',
 			'South Canteen',
-			'Nandhi',
+			"Nandhi's",
 			'Lake View',
 			'Stationery Shop',
 			'Gym',
-			'Dance Studio'
+			'Dance Studio',
+			'Sports Room',
+			"Mingo's",
+			'stationary shop',
+			'Girls Hostel',
+			'ATM'
 		],
 		'Block 5': [
 			//'Incubation Cell',
@@ -87,7 +92,8 @@
 		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Seminar Hall'],
 		'Devdan Block': ['Auditorium'],
 		'KNS / Bandstand': ['KNS Bakes & Treats', 'Bandstand Seating'],
-		CCD: ['Coffee & Beverages']
+		CCD: ['Coffee & Beverages'],
+		'Amphitheatre 1': ['Amphitheatre 1']
 	};
 
 	function getSubVenues(blockName) {

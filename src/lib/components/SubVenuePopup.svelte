@@ -30,11 +30,12 @@
 			'Fourth Floor': ['Auditorium', 'Music Room', 'Amogha Hall']
 		},
 		'Block 4': {
-			'Ground Floor': ['Canteens'],
-			'First Floor': ['Canteens'],
-			'Second Floor': ['Gym', 'Dance Studio'],
-			'Third Floor': ['Library'],
-			'Fourth Floor': ['Library']
+			'Ground Floor': ['ATM', 'stationary shop', "Mingo's"],
+			'First Floor': ['Lake view', "Nandhi's", 'Girls Hostel'],
+			'Second Floor': ['South Canteen'],
+			'Third Floor': ['Gym', 'Sports room'],
+			'Fourth Floor': ['Library'],
+			'Fifth Floor': ['Library']
 		},
 		'Block 5': {
 			'Ground Floor': ['Happiness Hub'],
