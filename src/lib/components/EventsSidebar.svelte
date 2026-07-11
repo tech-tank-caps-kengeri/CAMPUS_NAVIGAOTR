@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, createEventDispatcher } from 'svelte';
 
 	export let isNavigating = false;
 	export let destinationName = '';
@@ -12,6 +12,57 @@
 	export let isMinimized = false; // For mobile bottom sheet
 	export let isHovered = false; // Tracks if the mouse is over the sidebar
 	let isLoading = true;
+
+	const dispatch = createEventDispatcher();
+	const TODAY = '2026-07-11';
+	let showAllUpcoming = false;
+
+	// Computed properties for events
+	$: liveEvents = events.filter((e) => e.date === TODAY);
+	$: upcomingEvents = events
+		.filter((e) => e.date > TODAY)
+		.sort((a, b) => a.date.localeCompare(b.date));
+	$: visibleUpcomingEvents = showAllUpcoming ? upcomingEvents : upcomingEvents.slice(0, 5);
+
+	function formatLongDate(dateStr) {
+		const [year, month, day] = dateStr.split('-').map(Number);
+		const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+		const monthsFull = [
+			'January',
+			'February',
+			'March',
+			'April',
+			'May',
+			'June',
+			'July',
+			'August',
+			'September',
+			'October',
+			'November',
+			'December'
+		];
+		const date = new Date(year, month - 1, day);
+		return `${weekdays[date.getDay()]}, ${day} ${monthsFull[month - 1]} ${year}`;
+	}
+
+	function formatShortDate(dateStr) {
+		const [year, month, day] = dateStr.split('-').map(Number);
+		const monthsShort = [
+			'Jan',
+			'Feb',
+			'Mar',
+			'Apr',
+			'May',
+			'Jun',
+			'Jul',
+			'Aug',
+			'Sep',
+			'Oct',
+			'Nov',
+			'Dec'
+		];
+		return `${day} ${monthsShort[month - 1]}`;
+	}
 
 	onMount(async () => {
 		await loadEvents();
@@ -72,9 +123,11 @@
 	}
 
 	function handleEventClick(event) {
-		if (event.location?.coordinates) {
-			onNavigate(event.location.coordinates, event.title);
-		}
+		dispatch('selectEvent', {
+			coordinates: [event.longitude, event.latitude],
+			venue: event.venue,
+			title: event.title
+		});
 	}
 
 	function handleBlockClick(block) {
@@ -151,32 +204,24 @@
 				</div>
 			{:else}
 				<div class="sections-scroll">
-					<!-- Events Section -->
+					<!-- Live Events Section -->
 					<section class="ui-section">
 						<div class="section-title">
 							<h3>Live Events</h3>
-							<span class="count-badge">{events.length}</span>
+							<span class="count-badge">{liveEvents.length}</span>
 						</div>
 
 						<div class="cards-grid">
-							{#each events as event}
+							{#each liveEvents as event}
 								<div class="card event-card" on:click={() => handleEventClick(event)}>
 									<div class="card-content">
-										<div class="card-tag">Upcoming</div>
-										<h4>{event.title}</h4>
-										{#if event.description}
-											<p>{event.description}</p>
-										{/if}
+										<h4>{event.domain} {event.title}</h4>
 										<div class="card-footer">
-											{#if event.date}
-												<span>📅 {event.date}</span>
-											{/if}
-											{#if event.location?.name}
-												<span>📍 {event.location.name}</span>
-											{/if}
+											<span>📅 {formatLongDate(event.date)}</span>
+											<span>📍 {event.venue}</span>
 										</div>
 									</div>
-									<button class="go-btn">Go</button>
+									<span class="right-arrow">→</span>
 								</div>
 							{:else}
 								<div class="empty-state">
@@ -186,6 +231,40 @@
 								</div>
 							{/each}
 						</div>
+					</section>
+
+					<!-- Upcoming Events Section -->
+					<section class="ui-section">
+						<div class="section-title">
+							<h3>Upcoming Events</h3>
+							<span class="count-badge">{upcomingEvents.length}</span>
+						</div>
+
+						<div class="cards-grid">
+							{#each visibleUpcomingEvents as event}
+								<div class="card event-card" on:click={() => handleEventClick(event)}>
+									<div class="card-content">
+										<h4>{event.domain} {event.title}</h4>
+										<div class="card-footer">
+											<span>📅 {formatShortDate(event.date)}</span>
+											<span>📍 {event.venue}</span>
+										</div>
+									</div>
+									<span class="right-arrow">→</span>
+								</div>
+							{:else}
+								<div class="empty-state">
+									<div class="empty-icon">🗓️</div>
+									<p>No upcoming events found.</p>
+								</div>
+							{/each}
+						</div>
+
+						{#if upcomingEvents.length > 5}
+							<button class="view-all-btn" on:click={() => (showAllUpcoming = !showAllUpcoming)}>
+								{showAllUpcoming ? 'Show Less Events' : 'View All Events'}
+							</button>
+						{/if}
 					</section>
 
 					<!-- Blocks Section -->
@@ -814,5 +893,37 @@
 		color: var(--text-muted);
 		padding: 40px 0;
 		font-style: italic;
+	}
+
+	.right-arrow {
+		font-size: 18px;
+		color: var(--primary);
+		font-weight: 700;
+		margin-left: 12px;
+		transition: transform 0.2s ease;
+	}
+
+	.card:hover .right-arrow {
+		transform: translateX(4px);
+	}
+
+	.view-all-btn {
+		width: 100%;
+		padding: 12px;
+		border: 1px dashed var(--primary);
+		border-radius: 16px;
+		background: rgba(99, 102, 241, 0.05);
+		color: var(--primary);
+		font-weight: 700;
+		font-size: 14px;
+		cursor: pointer;
+		transition: all 0.3s ease;
+		margin-top: 8px;
+		text-align: center;
+	}
+
+	.view-all-btn:hover {
+		background: rgba(99, 102, 241, 0.1);
+		transform: translateY(-1px);
 	}
 </style>
