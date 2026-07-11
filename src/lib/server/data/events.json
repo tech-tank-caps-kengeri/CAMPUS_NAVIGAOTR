@@ -1,15 +1,5 @@
 [
   {
-    "id": "evt_rangoli",
-    "title": "Rangoli",
-    "domain": "🎨",
-    "date": "2026-07-11",
-    "venue": "Open Audi / Architecture Basement",
-    "locationId": 23,
-    "latitude": 12.860465099951014,
-    "longitude": 77.43856050186861
-  },
-  {
     "id": "evt_spot_choreo",
     "title": "Spot Choreo",
     "domain": "💃",
