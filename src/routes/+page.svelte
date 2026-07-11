@@ -266,6 +266,13 @@
 			highlightedVenue = venueName;
 		}
 	}
+
+	function handleSelectEvent(event) {
+		const { coordinates, venue, title } = event.detail;
+		if (mapComponent && coordinates) {
+			mapComponent.focusOnEvent(coordinates, venue, title);
+		}
+	}
 </script>
 
 <svelte:head>
@@ -308,6 +315,7 @@
 		bind:isMinimized={sidebarMinimized}
 		bind:isHovered={sidebarHovered}
 		onStopNavigation={handleStopNavigation}
+		on:selectEvent={handleSelectEvent}
 	/>
 	<SubVenuePopup
 		visible={showSubVenuePopup}

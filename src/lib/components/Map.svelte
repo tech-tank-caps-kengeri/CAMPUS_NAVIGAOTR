@@ -32,6 +32,7 @@
 	let mapboxgl;
 	let userMarker = null;
 	let destinationMarker = null; // Dynamic Destination Marker
+	let eventMarker = null; // Highlighted Event Marker
 	let watchId = null;
 	let mapCanvasContainer = null;
 	export let isNavigating = false; // Track if auto-tracking is active
@@ -128,6 +129,48 @@
 		setTimeout(() => {
 			const btn = document.getElementById('btn-go-search');
 			if (btn) btn.onclick = () => navigateTo(targetCoords, locationName);
+		}, 50);
+	}
+
+	export function focusOnEvent(targetCoords, locationName, eventTitle) {
+		if (!map || !mapboxgl) return;
+
+		// Remove existing event marker
+		if (eventMarker) {
+			eventMarker.remove();
+			eventMarker = null;
+		}
+
+		// Smoothly fly to coordinates
+		map.flyTo({
+			center: targetCoords,
+			zoom: 19,
+			pitch: CONFIG.DEFAULT_PITCH,
+			bearing: 0,
+			speed: 1.2,
+			curve: 1.42
+		});
+
+		// Create popups & markers for event
+		const popup = new mapboxgl.Popup({ offset: 25 })
+			.setHTML(
+				`<b>${eventTitle}</b><br><span style="font-size: 12px; color: var(--text-muted);">📍 ${locationName}</span><br><button id="btn-go-event" class="popup-btn">Go Here</button>`
+			);
+
+		eventMarker = new mapboxgl.Marker({ color: '#6366f1' }) // Indigo highlight color
+			.setLngLat(targetCoords)
+			.setPopup(popup)
+			.addTo(map);
+
+		eventMarker.togglePopup();
+
+		setTimeout(() => {
+			const btn = document.getElementById('btn-go-event');
+			if (btn) {
+				btn.onclick = () => {
+					navigateTo(targetCoords, locationName);
+				};
+			}
 		}, 50);
 	}
 

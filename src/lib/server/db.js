@@ -1,6 +1,11 @@
 import { env } from '$env/dynamic/private';
 import { MongoClient } from 'mongodb';
 import { createClient } from 'redis';
+import fs from 'fs';
+import path from 'path';
+import eventsData from './data/events.json';
+
+const EVENTS_FILE = path.resolve('src/lib/server/data/events.json');
 
 const COLLECTION_NAME = 'events';
 const EVENTS_CACHE_KEY = 'events';
@@ -145,27 +150,7 @@ function normalizeEvent(event) {
 }
 
 export async function getEvents() {
-	try {
-		const redis = await getRedisClient();
-		const cached = await redis.get(EVENTS_CACHE_KEY);
-		if (cached) {
-			return JSON.parse(cached);
-		}
-
-		const collection = await getEventsCollection();
-		if (!collection) {
-			return [];
-		}
-
-		const events = await collection.find({}).sort({ createdAt: -1 }).toArray();
-		const normalizedEvents = events.map(normalizeEvent);
-
-		await redis.set(EVENTS_CACHE_KEY, JSON.stringify(normalizedEvents), { EX: 3600 });
-		return normalizedEvents;
-	} catch (error) {
-		logMongoFallback('Error reading events', error);
-		return [];
-	}
+	return eventsData;
 }
 
 export async function getEventById(id) {
