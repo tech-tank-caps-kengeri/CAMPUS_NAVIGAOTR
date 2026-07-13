@@ -15,7 +15,7 @@ export async function GET() {
 /** @type {import('./$types').RequestHandler} */
 export async function POST({ request, cookies }) {
     // Check authentication for creating events
-    if (!isAuthenticated(cookies)) {
+    if (!(await isAuthenticated(cookies))) {
         return json({ error: 'Unauthorized' }, { status: 401 });
     }
 

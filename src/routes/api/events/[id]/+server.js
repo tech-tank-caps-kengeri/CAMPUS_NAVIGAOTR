@@ -5,7 +5,7 @@ import { isAuthenticated } from '$lib/server/auth.js';
 /** @type {import('./$types').RequestHandler} */
 export async function PUT({ params, request, cookies }) {
     // Check authentication
-    if (!isAuthenticated(cookies)) {
+    if (!(await isAuthenticated(cookies))) {
         return json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -35,7 +35,7 @@ export async function PUT({ params, request, cookies }) {
 /** @type {import('./$types').RequestHandler} */
 export async function DELETE({ params, cookies }) {
     // Check authentication
-    if (!isAuthenticated(cookies)) {
+    if (!(await isAuthenticated(cookies))) {
         return json({ error: 'Unauthorized' }, { status: 401 });
     }
 
