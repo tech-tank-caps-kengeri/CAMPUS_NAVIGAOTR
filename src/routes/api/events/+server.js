@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { getEvents, createEvent, validateEvent } from '$lib/server/db.js';
-import { isAuthenticated } from '$lib/server/auth.js';
+import { isAuthenticated, hasRole } from '$lib/server/auth.js';
 
 /** @type {import('./$types').RequestHandler} */
 export async function GET() {
@@ -15,8 +15,8 @@ export async function GET() {
 /** @type {import('./$types').RequestHandler} */
 export async function POST({ request, cookies }) {
     // Check authentication for creating events
-    if (!(await isAuthenticated(cookies))) {
-        return json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await hasRole(cookies, ['admin', 'editor']))) {
+        return json({ error: 'Forbidden' }, { status: 403 });
     }
 
     try {
