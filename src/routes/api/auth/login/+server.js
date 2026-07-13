@@ -17,7 +17,7 @@ export async function POST({ request, cookies }) {
         }
 
         // Create session
-        const token = createSession(username);
+        const token = await createSession(username);
 
         // Set HTTP-only cookie
         cookies.set('session', token, {

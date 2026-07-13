@@ -1,7 +1,7 @@
 import crypto from 'crypto';
-import { verifyAdminFromDB } from './db.js';
+import { verifyAdminFromDB, getRedisClient } from './db.js';
 
-// Session storage (in production, use a proper session store like Redis)
+// Session storage fallback
 const sessions = new Map();
 
 /**
@@ -21,22 +21,46 @@ export async function verifyCredentials(username, password) {
 /**
  * Create a new session for admin
  */
-export function createSession(username) {
+export async function createSession(username) {
     const token = generateSessionToken();
     const session = {
         username,
         createdAt: Date.now(),
         expiresAt: Date.now() + 24 * 60 * 60 * 1000 // 24 hours
     };
-    sessions.set(token, session);
+    
+    try {
+        const redis = await getRedisClient();
+        if (redis) {
+            await redis.set(`session:${token}`, JSON.stringify(session), { EX: 24 * 60 * 60 });
+        } else {
+            sessions.set(token, session);
+        }
+    } catch (error) {
+        console.error('Failed to save session to Redis, falling back to memory:', error);
+        sessions.set(token, session);
+    }
+    
     return token;
 }
 
 /**
  * Validate session token
  */
-export function validateSession(token) {
+export async function validateSession(token) {
     if (!token) return false;
+
+    try {
+        const redis = await getRedisClient();
+        if (redis) {
+            const sessionData = await redis.get(`session:${token}`);
+            if (sessionData) {
+                return true;
+            }
+        }
+    } catch (error) {
+        console.error('Failed to validate session from Redis, checking memory:', error);
+    }
 
     const session = sessions.get(token);
     if (!session) return false;
@@ -53,16 +77,44 @@ export function validateSession(token) {
 /**
  * Get session data
  */
-export function getSession(token) {
-    if (!validateSession(token)) return null;
+export async function getSession(token) {
+    if (!token) return null;
+
+    try {
+        const redis = await getRedisClient();
+        if (redis) {
+            const sessionData = await redis.get(`session:${token}`);
+            if (sessionData) {
+                return JSON.parse(sessionData);
+            }
+        }
+    } catch (error) {
+        console.error('Failed to get session from Redis, checking memory:', error);
+    }
+
+    if (!await validateSession(token)) return null;
     return sessions.get(token);
 }
 
 /**
  * Delete session
  */
-export function deleteSession(token) {
-    return sessions.delete(token);
+export async function deleteSession(token) {
+    if (!token) return false;
+    
+    let deletedFromRedis = false;
+    try {
+        const redis = await getRedisClient();
+        if (redis) {
+            const count = await redis.del(`session:${token}`);
+            deletedFromRedis = count > 0;
+        }
+    } catch (error) {
+        console.error('Failed to delete session from Redis:', error);
+    }
+    
+    const deletedFromMemory = sessions.delete(token);
+    return deletedFromRedis || deletedFromMemory;
 }
 
 /**
@@ -75,7 +127,7 @@ export function getSessionFromCookies(cookies) {
 /**
  * Check if user is authenticated from request
  */
-export function isAuthenticated(cookies) {
+export async function isAuthenticated(cookies) {
     const token = getSessionFromCookies(cookies);
-    return validateSession(token);
+    return await validateSession(token);
 }
