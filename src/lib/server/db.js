@@ -159,7 +159,32 @@ function normalizeEvent(event) {
 }
 
 export async function getEvents() {
-	return eventsData;
+	try {
+		const redis = await getRedisClient();
+		if (redis) {
+			const cached = await redis.get(EVENTS_CACHE_KEY);
+			if (cached) {
+				return JSON.parse(cached);
+			}
+		}
+
+		const collection = await getEventsCollection();
+		let list = [];
+		if (collection) {
+			const events = await collection.find({}).sort({ createdAt: -1 }).toArray();
+			list = events.map(normalizeEvent);
+		} else {
+			list = eventsData;
+		}
+
+		if (redis) {
+			await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+		}
+		return list;
+	} catch (error) {
+		logMongoFallback('Error reading events', error);
+		return eventsData;
+	}
 }
 
 export async function getEventById(id) {

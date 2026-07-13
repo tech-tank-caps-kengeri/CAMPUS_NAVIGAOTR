@@ -1,5 +1,5 @@
 <script>
-	import { createEventDispatcher } from 'svelte';
+	import { onMount, createEventDispatcher } from 'svelte';
 	import { fade, slide } from 'svelte/transition';
 
 	const dispatch = createEventDispatcher();
@@ -10,17 +10,50 @@
 	export let highlightedVenue = '';
 	export let onClose = () => {};
 
+	let events = [];
+
+	onMount(async () => {
+		try {
+			const res = await fetch('/api/events');
+			if (res.ok) {
+				events = await res.json();
+			}
+		} catch (err) {
+			console.error('Error fetching events in SubVenuePopup:', err);
+		}
+	});
+
+	// Matching events inside this block or subvenue
+	$: activeEvents = events.filter((event) => {
+		if (!event.venue) return false;
+		const venueLower = event.venue.toLowerCase();
+		const blockLower = blockName.toLowerCase();
+		
+		// If highlighted venue is selected, check if it matches the event venue specifically
+		if (highlightedVenue) {
+			const highlightLower = highlightedVenue.toLowerCase();
+			return venueLower.includes(highlightLower) && 
+			       (venueLower.includes(blockLower) || 
+			        (blockLower.includes('devdan') && venueLower.includes('devdan')) || 
+			        (blockLower.includes('devadan') && venueLower.includes('devdan')));
+		}
+		
+		// Otherwise check if it matches the general block name
+		if (blockLower === 'devdan block' || blockLower === 'devadan block') {
+			return venueLower.includes('devdan') || venueLower.includes('devadan');
+		}
+		return venueLower.includes(blockLower);
+	});
+
 	// Structured floor definitions for blocks (e.g. Block 1)
 	const blockFloors = {
 		'Block 1': {
-			//'Ground Floor': ['Chemistry Lab'],
 			'First Floor': ['Conference rooms', 'Accounts Office'],
 			'Second Floor': ['Auditorium', 'MBA Library']
 		},
 		'Block 2': {
 			'Ground Floor': ['IT Services'],
 			'First Floor': ['SWO office'],
-			//'Second Floor': ['Computer lab'],
 			'Third Floor': ['Seminar Hall'],
 			'Fourth Floor': ['Seminar Hall']
 		},
@@ -132,6 +165,26 @@
 					{/each}
 				</ul>
 			{/if}
+
+			{#if activeEvents && activeEvents.length > 0}
+				<div class="events-section">
+					<div class="events-header-row">
+						<h4>Events Here</h4>
+						<span class="events-count">{activeEvents.length}</span>
+					</div>
+					<ul class="events-list">
+						{#each activeEvents as event}
+							<li class="event-item">
+								<span class="event-icon">{event.domain || '📅'}</span>
+								<div class="event-details">
+									<div class="event-title">{event.title}</div>
+									<div class="event-meta">{event.venue} • {event.date}</div>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
 		</div>
 	</div>
 {/if}
@@ -199,6 +252,49 @@
 		.navigable-venue {
 			padding: 8px 12px; /* Increased inner padding slightly */
 			font-size: 11px; /* Sub venue labels ~11px */
+		}
+	}
+
+	@media (max-width: 768px) {
+		.popup-container {
+			top: auto;
+			bottom: 80px;
+			left: 50%;
+			right: auto;
+			transform: translateX(-50%);
+			width: calc(100vw - 32px);
+			max-width: 380px;
+			max-height: 42vh;
+			border-radius: 20px;
+			background-color: rgba(255, 255, 255, 0.96);
+			backdrop-filter: blur(20px);
+			-webkit-backdrop-filter: blur(20px);
+			box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+			border: 1px solid rgba(255, 255, 255, 0.8);
+			padding: 14px;
+			z-index: 1800;
+		}
+
+		h3 {
+			font-size: 15px;
+		}
+
+		h4 {
+			font-size: 11px;
+		}
+
+		.floors-container {
+			gap: 8px;
+		}
+
+		.floor-header {
+			padding: 8px 12px;
+			font-size: 12px;
+		}
+
+		.navigable-venue {
+			padding: 8px 12px;
+			font-size: 12px;
 		}
 	}
 
@@ -388,5 +484,92 @@
 		font-size: 0.9rem;
 		color: #64748b;
 		font-style: italic;
+	}
+
+	/* Events Styling */
+	.events-section {
+		margin-top: 16px;
+		border-top: 1px dashed rgba(0, 0, 0, 0.12);
+		padding-top: 14px;
+	}
+
+	.events-header-row {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 8px;
+	}
+
+	.events-header-row h4 {
+		margin: 0;
+	}
+
+	.events-count {
+		font-size: 11px;
+		background: #6366f1;
+		color: white;
+		padding: 2px 6px;
+		border-radius: 10px;
+		font-weight: 700;
+	}
+
+	.events-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+
+	.event-item {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		background: rgba(99, 102, 241, 0.05);
+		border: 1px solid rgba(99, 102, 241, 0.1);
+		border-radius: 10px;
+		padding: 10px;
+		transition: all 0.2s ease;
+	}
+
+	.event-item:hover {
+		background: rgba(99, 102, 241, 0.08);
+		transform: translateY(-1px);
+		box-shadow: 0 4px 12px rgba(99, 102, 241, 0.05);
+	}
+
+	.event-icon {
+		font-size: 1.2rem;
+		background: rgba(255, 255, 255, 0.9);
+		padding: 4px;
+		border-radius: 8px;
+		box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+	}
+
+	.event-details {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.event-title {
+		font-size: 0.85rem;
+		font-weight: 600;
+		color: #1e293b;
+		line-height: 1.3;
+		margin-bottom: 2px;
+		text-align: left;
+	}
+
+	.event-meta {
+		font-size: 0.72rem;
+		color: #64748b;
+		font-weight: 500;
+		text-align: left;
 	}
 </style>
