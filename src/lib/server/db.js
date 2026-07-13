@@ -13,6 +13,7 @@ const EVENT_CACHE_PREFIX = 'event:';
 
 let clientPromise;
 let redisClient;
+let redisClientPromise;
 let lastMongoErrorMessage = '';
 
 function maskConnectionUrl(url) {
@@ -49,36 +50,44 @@ function getDatabaseName(uri) {
 	}
 }
 
-async function getRedisClient() {
-	if (!redisClient) {
-		const url = env.REDIS_URL
-			? env.REDIS_URL
-			: env.REDIS_HOST
-				? env.REDIS_PASSWORD
-					? `redis://:${env.REDIS_PASSWORD}@${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
-					: `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
-			: 'redis://localhost:6379';
+export async function getRedisClient() {
+	if (redisClient) return redisClient;
 
-		if (!env.REDIS_URL && !env.REDIS_HOST) {
-			console.warn('Redis connection settings not provided. Falling back to default localhost:6379.');
-			console.warn('process.env.REDIS_HOST:', process.env.REDIS_HOST);
-			console.warn('process.env.REDIS_PORT:', process.env.REDIS_PORT);
-			console.warn('process.env.REDIS_PASSWORD:', process.env.REDIS_PASSWORD);
-		} else {
-			console.info('Connecting to Redis at', maskConnectionUrl(url));
-		}
+	if (!redisClientPromise) {
+		redisClientPromise = (async () => {
+			const url = env.REDIS_URL
+				? env.REDIS_URL
+				: env.REDIS_HOST
+					? env.REDIS_PASSWORD
+						? `redis://:${env.REDIS_PASSWORD}@${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
+						: `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
+				: 'redis://localhost:6379';
 
-		redisClient = createClient({ url });
-		redisClient.on('error', (err) => console.error('Redis Client Error', err));
-		redisClient.on('connect', () => console.info('Redis client connected successfully'));
-		try {
-			await redisClient.connect();
-		} catch (error) {
-			console.error('Redis connection failed:', error, 'Connection URL:', maskConnectionUrl(url));
-			throw error;
-		}
+			if (!env.REDIS_URL && !env.REDIS_HOST) {
+				console.warn('Redis connection settings not provided. Falling back to default localhost:6379.');
+				console.warn('process.env.REDIS_HOST:', process.env.REDIS_HOST);
+				console.warn('process.env.REDIS_PORT:', process.env.REDIS_PORT);
+				console.warn('process.env.REDIS_PASSWORD:', process.env.REDIS_PASSWORD);
+			} else {
+				console.info('Connecting to Redis at', maskConnectionUrl(url));
+			}
+
+			const client = createClient({ url });
+			client.on('error', (err) => console.error('Redis Client Error', err));
+			client.on('connect', () => console.info('Redis client connected successfully'));
+			
+			try {
+				await client.connect();
+				redisClient = client;
+				return client;
+			} catch (error) {
+				console.error('Redis connection failed:', error, 'Connection URL:', maskConnectionUrl(url));
+				redisClientPromise = null;
+				throw error;
+			}
+		})();
 	}
-	return redisClient;
+	return redisClientPromise;
 }
 
 async function getEventsCollection() {
