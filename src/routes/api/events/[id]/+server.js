@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import { updateEvent, deleteEvent, validateEvent } from '$lib/server/db.js';
-import { isAuthenticated } from '$lib/server/auth.js';
+import { isAuthenticated, hasRole } from '$lib/server/auth.js';
 
 /** @type {import('./$types').RequestHandler} */
 export async function PUT({ params, request, cookies }) {
     // Check authentication
-    if (!(await isAuthenticated(cookies))) {
-        return json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await hasRole(cookies, ['admin', 'editor']))) {
+        return json({ error: 'Forbidden' }, { status: 403 });
     }
 
     try {
@@ -35,8 +35,8 @@ export async function PUT({ params, request, cookies }) {
 /** @type {import('./$types').RequestHandler} */
 export async function DELETE({ params, cookies }) {
     // Check authentication
-    if (!(await isAuthenticated(cookies))) {
-        return json({ error: 'Unauthorized' }, { status: 401 });
+    if (!(await hasRole(cookies, ['admin', 'editor']))) {
+        return json({ error: 'Forbidden' }, { status: 403 });
     }
 
     try {

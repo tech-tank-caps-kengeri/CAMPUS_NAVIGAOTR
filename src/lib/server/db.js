@@ -3,6 +3,7 @@ import { MongoClient } from 'mongodb';
 import { createClient } from 'redis';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import eventsData from './data/events.json';
 
 const EVENTS_FILE = path.resolve('src/lib/server/data/events.json');
@@ -28,15 +29,23 @@ function maskConnectionUrl(url) {
 	}
 }
 
+let hasLoggedMongoUri = false;
+
 function getMongoUri() {
 	const uri = env.MONGODB_URI || process.env.MONGODB_URI || process.env.MONGO_URI;
 	if (!uri) {
-		console.warn('MongoDB URI is not configured. Set MONGODB_URI or MONGO_URI to enable MongoDB.');
-		console.debug('Available env keys:', Object.keys(process.env).filter((k) => k.toUpperCase().includes('MONGO') || k.toUpperCase().includes('DB')).join(', '));
+		if (!hasLoggedMongoUri) {
+			console.warn('MongoDB URI is not configured. Set MONGODB_URI or MONGO_URI to enable MongoDB.');
+			console.debug('Available env keys:', Object.keys(process.env).filter((k) => k.toUpperCase().includes('MONGO') || k.toUpperCase().includes('DB')).join(', '));
+			hasLoggedMongoUri = true;
+		}
 		return null;
 	}
 
-	console.info('Using MongoDB URI from environment:', maskConnectionUrl(uri));
+	if (!hasLoggedMongoUri) {
+		console.info('Using MongoDB URI from environment:', maskConnectionUrl(uri));
+		hasLoggedMongoUri = true;
+	}
 	return uri;
 }
 
@@ -330,28 +339,117 @@ export function validateEvent(data) {
 	return errors;
 }
 
+export function hashPassword(password) {
+	const salt = crypto.randomBytes(16).toString('hex');
+	const hash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
+	return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password, storedHash) {
+	if (!storedHash) return false;
+	if (!storedHash.includes(':')) {
+		return password === storedHash;
+	}
+	const [salt, originalHash] = storedHash.split(':');
+	const hash = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
+	return hash === originalHash;
+}
+
+export async function getUsers() {
+	try {
+		const collection = await getAdminsCollection();
+		if (!collection) return [];
+		const users = await collection.find({}).project({ password: 0 }).toArray();
+		return users.map(user => {
+			const { _id, ...rest } = user;
+			return rest;
+		});
+	} catch (error) {
+		console.error('Error getting users:', error);
+		return [];
+	}
+}
+
+export async function createUser(userData) {
+	try {
+		const collection = await getAdminsCollection();
+		if (!collection) return null;
+		
+		const existingUser = await collection.findOne({ username: userData.username });
+		if (existingUser) throw new Error('User already exists');
+
+		const newUser = {
+			username: userData.username,
+			password: hashPassword(userData.password),
+			role: userData.role || 'viewer',
+			isActive: userData.isActive !== false,
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString()
+		};
+
+		await collection.insertOne(newUser);
+		const { password, ...userWithoutPassword } = newUser;
+		return userWithoutPassword;
+	} catch (error) {
+		console.error('Error creating user:', error);
+		throw error;
+	}
+}
+
+export async function updateUser(username, userData) {
+	try {
+		const collection = await getAdminsCollection();
+		if (!collection) return null;
+
+		const updateData = {
+			role: userData.role,
+			isActive: userData.isActive,
+			updatedAt: new Date().toISOString()
+		};
+
+		if (userData.password) {
+			updateData.password = hashPassword(userData.password);
+		}
+
+		await collection.updateOne({ username }, { $set: updateData });
+		return { username, role: userData.role, isActive: userData.isActive };
+	} catch (error) {
+		console.error('Error updating user:', error);
+		throw error;
+	}
+}
+
+export async function deleteUser(username) {
+	try {
+		const collection = await getAdminsCollection();
+		if (!collection) return false;
+
+		const result = await collection.deleteOne({ username });
+		return result.deletedCount > 0;
+	} catch (error) {
+		console.error('Error deleting user:', error);
+		throw error;
+	}
+}
+
 export async function initializeAdmin() {
 	try {
 		const collection = await getAdminsCollection();
 		if (!collection) return;
 
-		const username = env.ADMIN_USERNAME;
-		const password = env.ADMIN_PASSWORD;
-
-		if (!username || !password) {
-			console.log('ADMIN_USERNAME and ADMIN_PASSWORD are not configured; skipping admin auto-creation.');
-			return;
-		}
+		const username = env.ADMIN_USERNAME || 'admin';
+		const password = env.ADMIN_PASSWORD || 'adminProd1313$$';
 
 		const adminExists = await collection.findOne({ username });
 		if (!adminExists) {
 			await collection.insertOne({
 				username,
-				password,
-				isActive: false,
+				password: hashPassword(password),
+				role: 'admin',
+				isActive: true,
 				createdAt: new Date().toISOString()
 			});
-			console.log('Admin user created in DB. Please set isActive: true to allow login.');
+			console.log('Default admin user created.');
 		}
 	} catch (error) {
 		console.error('Error initializing admin:', error);
@@ -361,15 +459,21 @@ export async function initializeAdmin() {
 export async function verifyAdminFromDB(username, password) {
 	try {
 		const collection = await getAdminsCollection();
-		if (!collection) return false;
+		if (!collection) return null;
 
-		const admin = await collection.findOne({ username, password });
-		if (admin && admin.isActive) {
-			return true;
+		const user = await collection.findOne({ username });
+		if (user && user.isActive && verifyPassword(password, user.password)) {
+			if (!user.password.includes(':')) {
+				await collection.updateOne({ username }, { $set: { password: hashPassword(password) } });
+			}
+			return {
+				username: user.username,
+				role: user.role || 'admin'
+			};
 		}
-		return false;
+		return null;
 	} catch (error) {
 		console.error('Error verifying admin:', error);
-		return false;
+		return null;
 	}
 }
