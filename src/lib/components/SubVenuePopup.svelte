@@ -1,6 +1,7 @@
 <script>
 	import { onMount, createEventDispatcher } from 'svelte';
 	import { fade, slide } from 'svelte/transition';
+	import { BUILDING_FLOORS } from '$lib/indoor-data.js';
 
 	const dispatch = createEventDispatcher();
 
@@ -11,6 +12,59 @@
 	export let onClose = () => {};
 
 	let events = [];
+	let cachedImageUrls = {};
+	let activeCarouselEvent = null;
+
+	async function getCachedImage(src) {
+		if (!src) return '';
+		if (cachedImageUrls[src]) return cachedImageUrls[src];
+
+		if (typeof window !== 'undefined' && 'caches' in window) {
+			try {
+				const cache = await window.caches.open('event-posters-cache');
+				const cachedResponse = await cache.match(src);
+				if (cachedResponse) {
+					const blob = await cachedResponse.blob();
+					const localUrl = URL.createObjectURL(blob);
+					cachedImageUrls[src] = localUrl;
+					cachedImageUrls = cachedImageUrls; // trigger reactivity
+					return localUrl;
+				} else {
+					const response = await fetch(src);
+					if (response.ok) {
+						await cache.put(src, response.clone());
+						const blob = await response.blob();
+						const localUrl = URL.createObjectURL(blob);
+						cachedImageUrls[src] = localUrl;
+						cachedImageUrls = cachedImageUrls; // trigger reactivity
+						return localUrl;
+					}
+				}
+			} catch (e) {
+				console.warn('Failed to cache image:', e);
+			}
+		}
+		return src;
+	}
+
+	function openCarousel(event) {
+		activeCarouselEvent = event;
+	}
+
+	function closeCarousel() {
+		activeCarouselEvent = null;
+	}
+
+	function formatDate(dateStr) {
+		if (!dateStr) return '';
+		try {
+			const [year, month, day] = dateStr.split('-').map(Number);
+			const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+			return `${day} ${monthsShort[month - 1]}`;
+		} catch {
+			return dateStr;
+		}
+	}
 
 	onMount(async () => {
 		try {
@@ -25,8 +79,10 @@
 
 	// Matching events inside this block or subvenue
 	$: activeEvents = events.filter((event) => {
-		if (!event.venue) return false;
-		const venueLower = event.venue.toLowerCase();
+		const venueName = event.location?.name || event.venue;
+		if (!venueName) return false;
+
+		const venueLower = venueName.toLowerCase();
 		const blockLower = blockName.toLowerCase();
 		
 		// If highlighted venue is selected, check if it matches the event venue specifically
@@ -45,43 +101,156 @@
 		return venueLower.includes(blockLower);
 	});
 
-	// Structured floor definitions for blocks (e.g. Block 1)
+	$: if (activeEvents) {
+		activeEvents.forEach((event) => {
+			if (event.poster) {
+				getCachedImage(event.poster);
+			}
+		});
+	}
+
 	const blockFloors = {
 		'Block 1': {
-			'First Floor': ['Conference rooms', 'Accounts Office'],
-			'Second Floor': ['Auditorium', 'MBA Library']
+			'Ground Floor': ['Accounts Office', 'Staff Room', 'Admin Block'],
+			'First Floor': ['Conference Rooms', 'Chemistry Lab'],
+			'Second Floor': ['Auditorium', 'Library'],
+			'Third Floor': ['Principal Office', 'MBA Library']
 		},
 		'Block 2': {
-			'Ground Floor': ['IT Services'],
-			'First Floor': ['SWO office'],
-			'Third Floor': ['Seminar Hall'],
-			'Fourth Floor': ['Seminar Hall']
+			'Ground Floor': ['IT Services', 'Electronics Lab'],
+			'First Floor': ['SWO Office', "Dean's Office", 'Faculty Cabins'],
+			'Third Floor': ['Seminar Hall', 'Computer Science Dept'],
+			'Fourth Floor': ['Seminar Hall', 'Mathematics Dept']
 		},
 		'Block 3': {
-			'Ground Floor': ['Health Center'],
-			'First Floor': ['GD Room', 'CAPS office', 'Sports Department'],
+			'Ground Floor': ['Health Center', 'Electric Lab'],
+			'First Floor': ['GD Room', 'CAPS Office', 'Sports Department', 'Placement Office'],
+			'Second Floor': ['Physics Dept'],
 			'Fourth Floor': ['Auditorium', 'Music Room', 'Amogha Hall']
 		},
 		'Block 4': {
-			'Ground Floor': ['ATM', 'stationary shop', "Mingo's"],
-			'First Floor': ['Lake view', "Nandhi's", 'Girls Hostel'],
-			'Second Floor': ['South Canteen'],
-			'Third Floor': ['Gym', 'Sports room'],
-			'Fourth Floor': ['Library'],
-			'Fifth Floor': ['Library']
+			'Ground Floor': ['ATM', 'Stationery Shop', "Mingo's", 'Commerce Dept'],
+			'First Floor': ['Lake View', "Nandhi's", 'Girls Hostel', 'Management Dept'],
+			'Second Floor': ['South Canteen', 'Dance Studio'],
+			'Third Floor': ['Gym', 'Sports Room'],
+			'Fourth Floor': ['Library (Reference)'],
+			'Fifth Floor': ['Library (Stack)']
 		},
 		'Block 5': {
-			'Ground Floor': ['Happiness Hub'],
-			'First Floor': ['Examination Office'],
-			'Fourth Floor': ['Seminar Hall']
+			'Ground Floor': ['Happiness Hub', 'Incubation Cell'],
+			'First Floor': ['Examination Office', 'Research Centre'],
+			'Second Floor': ['LG Labs', 'Biotechnology Lab'],
+			'Fourth Floor': ['Seminar Hall', 'Centre of Excellence']
 		},
 		'Block 6': {
+			'Ground Floor': ['3D Printing Lab', 'Robotics Lab'],
+			'First Floor': ['Project Lab'],
+			'Second Floor': ['Physics Lab'],
+			'Third Floor': ['Mech Labs', 'Civil Lab'],
 			'Fifth Floor': ['Engineering Labs']
 		},
 		'Architecture Block': {
-			'First Floor': ['Seminar Hall']
+			'Ground Floor': ['Model Making Room', 'Crystal Block'],
+			'First Floor': ['Seminar Hall', 'Architecture Library'],
+			'Second Floor': ['Design Studio', 'Exhibition Hall']
+		},
+		'Devdan Block': {
+			'Ground Floor': ['Green Room', 'Backstage Area'],
+			'First Floor': ['Auditorium']
+		},
+		'PU College': {
+			'Ground Floor': ['PU Admin', 'Staff Room'],
+			'First Floor': ['PU Library', 'Computer Lab'],
+			'Second Floor': ['Science Lab'],
+			'Third Floor': ['PU Auditorium']
+		},
+		'KNS / Bandstand': {
+			'Ground Floor': ['KNS Bakes & Treats', 'Bandstand Seating', 'Food Court']
+		},
+		CCD: {
+			'Ground Floor': ['Coffee & Beverages', 'Indoor Seating'],
+			'First Floor': ['Outdoor Terrace']
 		}
 	};
+
+	const venueDetails = {
+		'Accounts Office': { room: 'G01', info: 'Fee payments, enquiries' },
+		'Conference Rooms': { room: '101, 102', info: 'Projector, AC, capacity 30' },
+		'Auditorium (Block 1)': { room: '201', info: '200 seats, AC, stage' },
+		'Library (Block 1)': { room: '301', info: 'Reference, digital library, Wi-Fi' },
+		'Principal Office': { room: '302', info: 'Administration' },
+		'Chemistry Lab': { room: '103', info: 'Equipment for 40 students' },
+		'IT Services': { room: 'G02', info: 'Help desk, printing' },
+		"Dean's Office": { room: '104', info: 'Academic affairs' },
+		'Faculty Cabins': { room: '105-110', info: 'Faculty seating' },
+		'SWO Office': { room: '106', info: 'Student welfare' },
+		'Seminar Hall (Block 2)': { room: '301', info: '100 seats, AV system' },
+		'Computer Science Dept': { room: '302', info: 'Faculty cabins, labs' },
+		'Mathematics Dept': { room: '401', info: 'Faculty cabins' },
+		'Electronics Lab': { room: 'G03', info: 'Circuit design, embedded systems' },
+		'Health Center': { room: 'G01', info: 'First aid, doctor on call 9-5' },
+		'CAPS Office': { room: '104', info: 'Counselling, academic support' },
+		'Placement Office': { room: '105', info: 'Training & placement' },
+		'GD Room': { room: '103', info: 'Group discussions, capacity 20' },
+		'Sports Department': { room: '106', info: 'Sports administration' },
+		'Physics Dept': { room: '201', info: 'Faculty cabins' },
+		'Electric Lab': { room: 'G02', info: 'Electrical engineering lab' },
+		'Music Room': { room: '402', info: 'Instruments, soundproof' },
+		'Amogha Hall': { room: '403', info: 'Multi-purpose hall, 150 seats' },
+		'Library (Block 4)': { room: '401, 501', info: 'Reference & stack, Wi-Fi' },
+		'South Canteen': { room: '201', info: 'Vegetarian meals, snacks' },
+		"Nandhi's": { room: '102', info: 'South Indian tiffin, coffee' },
+		'Lake View': { room: '101', info: 'Scenic seating, snacks' },
+		'Stationery Shop': { room: 'G02', info: 'Books, supplies, prints' },
+		'Gym': { room: '301', info: 'Cardio, weights, locker' },
+		'Dance Studio': { room: '202', info: 'Mirrors, sound system' },
+		'Sports Room': { room: '302', info: 'Indoor games equipment' },
+		"Mingo's": { room: 'G03', info: 'Fast food, beverages' },
+		'Girls Hostel': { room: 'Block 4', info: 'Residential, security' },
+		'ATM': { room: 'G01', info: '24/7 banking' },
+		'Commerce Dept': { room: 'G04', info: 'Faculty cabins' },
+		'Management Dept': { room: 'G05', info: 'Faculty cabins' },
+		'Library (Reference)': { room: '401', info: 'Reference section, silent zone' },
+		'Library (Stack)': { room: '501', info: 'Book stack, borrowing' },
+		'Incubation Cell': { room: 'G01', info: 'Startup support, mentoring' },
+		'LG Labs': { room: '201', info: 'Language lab, 40 systems' },
+		'Centre of Excellence': { room: '402', info: 'Research centre' },
+		'Happiness Hub': { room: 'G02', info: 'Recreation, games, lounge' },
+		'Examination Office': { room: '102', info: 'Exam scheduling, results' },
+		'Research Centre': { room: '103', info: 'PhD scholars, labs' },
+		'Biotechnology Lab': { room: '202', info: 'Bio lab, equipment' },
+		'Seminar Hall (Block 5)': { room: '401', info: '80 seats, AV' },
+		'Physics Lab': { room: '201', info: 'Physics experiments, 30 stations' },
+		'Mech Labs': { room: '301', info: 'Mechanical workshop' },
+		'Civil Lab': { room: '302', info: 'Civil testing equipment' },
+		'Engineering Labs': { room: '501', info: 'Multi-disciplinary labs' },
+		'Robotics Lab': { room: 'G02', info: 'Robotics kits, drones' },
+		'3D Printing Lab': { room: 'G01', info: '3D printers, scanners' },
+		'Project Lab': { room: '102', info: 'Capstone project space' },
+		'Design Studio': { room: '201', info: 'Drafting tables, digital tools' },
+		'Model Making Room': { room: 'G01', info: 'Workshop tools, materials' },
+		'Crystal Block': { room: 'G02', info: 'Exhibition space, gallery' },
+		'Architecture Library': { room: '102', info: 'Architecture references' },
+		'Exhibition Hall': { room: '202', info: 'Student exhibits' },
+		'Green Room': { room: 'G01', info: 'Artist prep area' },
+		'Backstage Area': { room: 'G02', info: 'Storage, changing rooms' },
+		'PU Admin': { room: 'G01', info: 'PU administration' },
+		'PU Library': { room: '101', info: 'PU reference section' },
+		'Science Lab': { room: '201', info: 'Physics, chemistry, biology' },
+		'Computer Lab': { room: '102', info: '40 systems, internet' },
+		'PU Auditorium': { room: '301', info: '300 seats, stage' },
+		'KNS Bakes & Treats': { room: 'G01', info: 'Bakery, coffee, sandwiches' },
+		'Food Court': { room: 'G03', info: 'Multi-cuisine food stalls' },
+		'Coffee & Beverages': { room: 'G01', info: 'Coffee, tea, cold drinks' },
+		'Indoor Seating': { room: 'G02', info: 'AC seating, Wi-Fi' },
+		'Outdoor Terrace': { room: '101', info: 'Open-air seating, view' }
+	};
+
+	function getVenueDetail(venueName) {
+		if (venueDetails[venueName]) return venueDetails[venueName];
+		const key = Object.keys(venueDetails).find(k => venueName.includes(k.replace(/\(.*\)/, '').trim()));
+		return venueDetails[key] || null;
+	}
 
 	// Track expanded floors (Default all expanded)
 	let expandedFloors = {
@@ -103,16 +272,58 @@
 	}
 
 	$: floors = blockFloors[blockName] || null;
+	$: hasFloorPlan = BUILDING_FLOORS[blockName]?.length > 0;
+
+	function handleExploreIndoors() {
+		dispatch('exploreIndoors', { building: blockName });
+	}
 </script>
 
 {#if visible}
 	<div class="popup-container" transition:fade={{ duration: 200 }}>
 		<div class="popup-header">
 			<h3>{blockName}</h3>
-			<button class="close-btn" on:click={onClose}>×</button>
+			<div class="popup-header-actions">
+				{#if hasFloorPlan}
+					<button class="indoor-btn" on:click={handleExploreIndoors} title="Explore floor plan">
+						<span class="indoor-icon">🏛️</span>
+						<span class="indoor-label">Indoors</span>
+					</button>
+				{/if}
+				<button class="close-btn" on:click={onClose}>×</button>
+			</div>
 		</div>
 		<div class="popup-content">
 			<h4>Sub Venues</h4>
+
+			{#if activeEvents && activeEvents.length > 0}
+				<div class="event-poster-strip">
+					<div class="event-strip-heading">Live in this block</div>
+					<div class="event-poster-grid">
+						{#each activeEvents.slice(0, 3) as event}
+							<div class="event-poster-card">
+								{#if event.poster}
+									<img 
+										src={cachedImageUrls[event.poster] || event.poster} 
+										alt={event.title} 
+										class="event-poster-card-img" 
+										on:click={() => openCarousel(event)}
+										style="cursor: pointer;"
+									/>
+								{:else}
+									<div class="event-poster-art">
+										<span class="event-poster-domain">{event.domain || '📅'}</span>
+									</div>
+								{/if}
+								<div class="event-poster-copy">
+									<div class="event-poster-title">{event.title}</div>
+									<div class="event-poster-meta">{event.venue} · {event.date}</div>
+								</div>
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
 
 			{#if floors}
 				<div class="floors-container">
@@ -125,6 +336,7 @@
 							{#if expandedFloors[floorName]}
 								<ul transition:slide={{ duration: 200 }} class="floor-list">
 									{#each venues as venue}
+										{@const detail = getVenueDetail(venue)}
 										<li
 											class="navigable-venue"
 											class:highlighted={venue.toLowerCase() === highlightedVenue.toLowerCase()}
@@ -132,7 +344,12 @@
 										>
 											<div class="venue-info">
 												<span class="nav-icon">📍</span>
-												<span class="venue-name">{venue}</span>
+												<div class="venue-text">
+													<span class="venue-name">{venue}</span>
+													{#if detail}
+														<span class="venue-detail">{detail.room}{detail.info ? ` · ${detail.info}` : ''}</span>
+													{/if}
+												</div>
 											</div>
 											{#if venue.toLowerCase() === highlightedVenue.toLowerCase()}
 												<span class="highlight-badge">Selected</span>
@@ -149,6 +366,7 @@
 			{:else}
 				<ul class="flat-list">
 					{#each subVenues as venue}
+						{@const detail = getVenueDetail(venue)}
 						<li
 							class="navigable-venue"
 							class:highlighted={venue.toLowerCase() === highlightedVenue.toLowerCase()}
@@ -156,7 +374,12 @@
 						>
 							<div class="venue-info">
 								<span class="nav-icon">📍</span>
-								<span class="venue-name">{venue}</span>
+								<div class="venue-text">
+									<span class="venue-name">{venue}</span>
+									{#if detail}
+										<span class="venue-detail">{detail.room}{detail.info ? ` · ${detail.info}` : ''}</span>
+									{/if}
+								</div>
 							</div>
 							{#if venue.toLowerCase() === highlightedVenue.toLowerCase()}
 								<span class="highlight-badge">Selected</span>
@@ -175,10 +398,20 @@
 					<ul class="events-list">
 						{#each activeEvents as event}
 							<li class="event-item">
-								<span class="event-icon">{event.domain || '📅'}</span>
+								{#if event.poster}
+									<img 
+										src={cachedImageUrls[event.poster] || event.poster} 
+										alt={event.title} 
+										class="event-item-thumbnail" 
+										on:click={() => openCarousel(event)}
+										style="cursor: pointer;"
+									/>
+								{:else}
+									<span class="event-icon">{event.domain || '📅'}</span>
+								{/if}
 								<div class="event-details">
 									<div class="event-title">{event.title}</div>
-									<div class="event-meta">{event.venue} • {event.date}</div>
+									<div class="event-meta">{(event.location?.name || event.venue || '')} • {formatDate(event.date)}</div>
 								</div>
 							</li>
 						{/each}
@@ -187,6 +420,24 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if activeCarouselEvent}
+		<div class="image-modal-backdrop" on:click={closeCarousel} transition:fade={{ duration: 150 }}>
+			<div class="image-modal-content" on:click|stopPropagation>
+				<button class="image-modal-close" on:click={closeCarousel}>×</button>
+				<img 
+					src={cachedImageUrls[activeCarouselEvent.poster] || activeCarouselEvent.poster} 
+					alt={activeCarouselEvent.title} 
+					class="image-modal-img" 
+				/>
+				<div class="image-modal-details">
+					<h3>{activeCarouselEvent.title}</h3>
+					<p>{activeCarouselEvent.description || 'No description available.'}</p>
+					<span class="image-modal-meta">📍 {activeCarouselEvent.location?.name || activeCarouselEvent.venue} · 📅 {formatDate(activeCarouselEvent.date)}</span>
+				</div>
+			</div>
+		</div>
+	{/if}
 {/if}
 
 <style>
@@ -305,6 +556,45 @@
 		margin-bottom: 10px;
 		border-bottom: 1px solid rgba(0, 0, 0, 0.08);
 		padding-bottom: 8px;
+		gap: 8px;
+	}
+
+	.popup-header-actions {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-shrink: 0;
+	}
+
+	.indoor-btn {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 4px 10px;
+		border: 1px solid rgba(7, 58, 96, 0.2);
+		border-radius: 8px;
+		background: rgba(7, 58, 96, 0.06);
+		color: #073a60;
+		font-size: 11px;
+		font-weight: 700;
+		cursor: pointer;
+		transition: all 0.2s ease;
+	}
+
+	.indoor-btn:hover {
+		background: #073a60;
+		color: white;
+		border-color: #073a60;
+	}
+
+	.indoor-icon {
+		font-size: 12px;
+	}
+
+	.indoor-label {
+		font-size: 10px;
+		text-transform: uppercase;
+		letter-spacing: 0.3px;
 	}
 
 	h3 {
@@ -443,6 +733,19 @@
 		transition: color 0.2s ease;
 	}
 
+	.venue-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.venue-detail {
+		font-size: 10px;
+		color: #64748b;
+		font-weight: 400;
+		line-height: 1.2;
+	}
+
 	li.highlighted {
 		background: rgba(7, 58, 96, 0.08);
 		border-left: 3px solid #073a60;
@@ -486,6 +789,79 @@
 		font-style: italic;
 	}
 
+	.event-poster-strip {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.event-strip-heading {
+		font-size: 11px;
+		text-transform: uppercase;
+		letter-spacing: 0.8px;
+		font-weight: 800;
+		color: #64748b;
+	}
+
+	.event-poster-grid {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 10px;
+	}
+
+	.event-poster-card {
+		display: flex;
+		gap: 10px;
+		align-items: center;
+		padding: 10px;
+		border-radius: 16px;
+		border: 1px solid rgba(7, 58, 96, 0.08);
+		background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.94));
+		box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
+	}
+
+	.event-poster-art {
+		width: 50px;
+		height: 50px;
+		border-radius: 14px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		background: linear-gradient(135deg, #0f766e, #60a5fa);
+	}
+
+	.event-poster-card-img {
+		width: 50px;
+		height: 50px;
+		border-radius: 14px;
+		object-fit: cover;
+		flex-shrink: 0;
+	}
+
+	.event-poster-domain {
+		font-size: 20px;
+		line-height: 1;
+	}
+
+	.event-poster-copy {
+		min-width: 0;
+	}
+
+	.event-poster-title {
+		font-size: 14px;
+		font-weight: 800;
+		color: #073a60;
+		line-height: 1.25;
+	}
+
+	.event-poster-meta {
+		margin-top: 4px;
+		font-size: 11px;
+		color: #64748b;
+		font-weight: 600;
+	}
+
 	/* Events Styling */
 	.events-section {
 		margin-top: 16px;
@@ -524,19 +900,20 @@
 
 	.event-item {
 		display: flex;
-		align-items: flex-start;
-		gap: 10px;
-		background: rgba(99, 102, 241, 0.05);
-		border: 1px solid rgba(99, 102, 241, 0.1);
-		border-radius: 10px;
-		padding: 10px;
-		transition: all 0.2s ease;
+		align-items: center;
+		gap: 12px;
+		background: rgba(255, 255, 255, 0.85);
+		border: 1px solid rgba(15, 23, 42, 0.08);
+		border-radius: 12px;
+		padding: 8px 12px;
+		transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 	}
 
 	.event-item:hover {
-		background: rgba(99, 102, 241, 0.08);
-		transform: translateY(-1px);
-		box-shadow: 0 4px 12px rgba(99, 102, 241, 0.05);
+		background: #ffffff;
+		border-color: rgba(99, 102, 241, 0.35);
+		transform: translateY(-2px);
+		box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
 	}
 
 	.event-icon {
@@ -571,5 +948,112 @@
 		color: #64748b;
 		font-weight: 500;
 		text-align: left;
+	}
+
+	.image-modal-backdrop {
+		position: fixed;
+		top: 0;
+		left: 0;
+		width: 100vw;
+		height: 100vh;
+		background: rgba(15, 23, 42, 0.85);
+		backdrop-filter: blur(8px);
+		-webkit-backdrop-filter: blur(8px);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 9999;
+		padding: 20px;
+	}
+
+	.image-modal-content {
+		position: relative;
+		background: white;
+		border-radius: 16px;
+		max-width: 500px;
+		width: 100%;
+		overflow: hidden;
+		box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+		display: flex;
+		flex-direction: column;
+		animation: modalScale 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+
+	@keyframes modalScale {
+		from { transform: scale(0.9); opacity: 0; }
+		to { transform: scale(1); opacity: 1; }
+	}
+
+	.image-modal-close {
+		position: absolute;
+		top: 12px;
+		right: 12px;
+		width: 32px;
+		height: 32px;
+		border-radius: 50%;
+		background: rgba(0, 0, 0, 0.5);
+		color: white;
+		border: none;
+		font-size: 20px;
+		font-weight: bold;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 10;
+		transition: background 0.15s ease;
+	}
+
+	.image-modal-close:hover {
+		background: rgba(0, 0, 0, 0.8);
+	}
+
+	.image-modal-img {
+		width: 100%;
+		max-height: 380px;
+		object-fit: contain;
+		background: #0f172a;
+	}
+
+	.image-modal-details {
+		padding: 20px;
+		text-align: left;
+	}
+
+	.image-modal-details h3 {
+		margin: 0 0 8px 0;
+		font-size: 18px;
+		font-weight: 700;
+		color: #0f172a;
+	}
+
+	.image-modal-details p {
+		margin: 0 0 12px 0;
+		font-size: 14px;
+		color: #475569;
+		line-height: 1.5;
+	}
+
+	.image-modal-meta {
+		font-size: 12px;
+		font-weight: 600;
+		color: #64748b;
+	}
+
+	.event-item-thumbnail {
+		width: 44px;
+		height: 44px;
+		border-radius: 8px;
+		object-fit: cover;
+		background: #f1f5f9;
+		border: 1px solid #e2e8f0;
+		margin-right: 12px;
+		flex-shrink: 0;
+		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+		transition: transform 0.15s ease;
+	}
+
+	.event-item-thumbnail:hover {
+		transform: scale(1.05);
 	}
 </style>

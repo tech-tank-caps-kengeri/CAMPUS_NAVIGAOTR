@@ -1,24 +1,35 @@
 <script>
 	import { onMount, onDestroy, createEventDispatcher } from 'svelte';
+	import { browser } from '$app/environment';
+	import maplibregl from 'maplibre-gl';
+	import 'maplibre-gl/dist/maplibre-gl.css';
+	import * as THREE from 'three';
+	import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+	import FloorPlan from './FloorPlan.svelte';
+	import { findIndoorRoute, FLOOR_ROOMS, ROOM_COORDS } from '$lib/indoor-data.js';
 
 	const dispatch = createEventDispatcher();
 
-	// --- CONFIGURATION ---
+	const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+	const GOOGLE_3D_ENABLED = GOOGLE_API_KEY && GOOGLE_API_KEY !== 'YOUR_GOOGLE_MAPS_API_KEY';
+
+	let google3D = null;
+	let googleTilesLoaded = false;
+
 	const CONFIG = {
-		MAX_ZOOM: 20, // Clear limit for satellite imagery
-		MIN_ZOOM: 14.8, // Allow full-campus context without loading far-away areas
-		DEFAULT_PITCH: 30, // Comfortable viewing angle
-		TERRAIN_EXAGGERATION: 1.0, // Realistic terrain
-		ANIMATION_DURATION: 2000,
-		ACCESS_TOKEN: import.meta.env.VITE_MAPBOX_TOKEN,
+		MAX_ZOOM: 20,
+		MIN_ZOOM: 14.8,
+		DEFAULT_PITCH: 60,
+		ANIMATION_DURATION: 2200,
+		OLA_MAPS_API_KEY: import.meta.env.VITE_OLA_MAPS_API_KEY,
 		ROUTE_CACHE_TTL_MS: 1000 * 60 * 60 * 24 * 7
 	};
 
 	const CAMPUS_BOUNDS = {
-		west: 77.4362,
-		east: 77.4427,
-		south: 12.8571,
-		north: 12.8634
+		west: 77.4335,
+		east: 77.4455,
+		south: 12.8545,
+		north: 12.866
 	};
 
 	const MAP_BOUNDS = [
@@ -26,40 +37,170 @@
 		[77.4455, 12.866]
 	];
 
-	const ROUTE_CACHE_PREFIX = 'caps-route-v1:';
+	const ROUTE_CACHE_PREFIX = 'caps-route-v2:';
+
+	const OLA_STYLE = 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json';
+	const DEFAULT_MODEL_URL = '/models/campus-default.glb';
+	const MODEL_REGISTRY = {
+		'Block 1': '/models/main-block.glb',
+		'Block 3': '/models/library-auditorium.glb',
+		'Block 4': '/models/student-center.glb',
+		'Block 5': '/models/innovation-hub.glb',
+		'Block 6': '/models/engineering-block.glb',
+		'Open Auditorium': '/models/open-auditorium.glb'
+	};
+	const MODEL_SCALES = {
+		'Block 1': 0.28,
+		'Block 3': 0.26,
+		'Block 4': 0.24,
+		'Block 5': 0.24,
+		'Block 6': 0.25,
+		'Open Auditorium': 0.22
+	};
+	const BUILDING_HEIGHTS = {
+		'Block 1': 74,
+		'Block 3': 66,
+		'Block 4': 60,
+		'Block 5': 56,
+		'Block 6': 62,
+		'Open Auditorium': 40
+	};
+	const BUILDING_COLORS = {
+		'Block 1': '#2563eb',
+		'Block 3': '#4f46e5',
+		'Block 4': '#059669',
+		'Block 5': '#7c3aed',
+		'Block 6': '#0891b2',
+		'Open Auditorium': '#dc2626'
+	};
+
+	const DIRECTIONS_ENDPOINT = 'https://api.olamaps.io/routing/v1/directions';
 
 	let map;
-	let mapboxgl;
 	let userMarker = null;
-	let destinationMarker = null; // Dynamic Destination Marker
-	let eventMarker = null; // Highlighted Event Marker
+	let userHeadingConeEl = null;
+	let destinationMarker = null;
+	let eventMarker = null;
 	let watchId = null;
+	let gpsRetryCount = 0;
+	let orientationHandler = null;
 	let mapCanvasContainer = null;
-	export let isNavigating = false; // Track if auto-tracking is active
-	export let showRecenterBtn = false; // UI State
-	export let isManualLocation = false; // Manual override flag
+	let routeDashAnimId = null;
+	let arrivalPulseTimeout = null;
+	export let isNavigating = false;
+	export let showRecenterBtn = false;
+	export let isManualLocation = false;
+	export let distanceRemaining = null;
+	export let etaMinutes = null;
+	export let nextInstruction = '';
+	export let showNavOverlay = false;
 
+	const useClassicMode = typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
+
+	let currentHeading = 0;
+	let hasRealHeading = false;
 	let navInterval;
 	let currentDestination = null;
 	let currentDestinationName = '';
+	let progressPercent = 0;
+	let threeScene = null;
+	let threeCamera = null;
+	let threeRenderer = null;
+	let threeCustomLayer = null;
+	let threeModelCache = new Map();
+	let eventBanners = [];
+	let activeRouteCoords = [];
 
-	/* ---------------------------------------------------------
-     EXPORTED METHOD
-  --------------------------------------------------------- */
+	$: if (map && map.getStyle && map.getStyle()) {
+		try {
+			if (map.getLayer('campus-buildings')) {
+				map.setLayoutProperty('campus-buildings', 'visibility', (isNavigating && !useClassicMode) ? 'none' : 'visible');
+			}
+		} catch (e) {
+			// Ignore if style layer is not loaded yet
+		}
+	}
+
+	$: if (userMarker) {
+		const el = userMarker.getElement();
+		if (el) {
+			if (isNavigating && !useClassicMode) {
+				el.classList.add('navigating');
+			} else {
+				el.classList.remove('navigating');
+			}
+			applyHeadingRotation();
+		}
+	}
+
+	$: if (map && map.getStyle && map.getStyle()) {
+		if (isNavigating && userMarker && activeRouteCoords && activeRouteCoords.length > 0) {
+			try {
+				const userPos = userMarker.getLngLat().toArray();
+				const startPt = activeRouteCoords[0];
+				const dist = getDistance(userPos, startPt);
+				
+				if (dist > 3) {
+					const connectorGeojson = {
+						type: 'Feature',
+						properties: {},
+						geometry: {
+							type: 'LineString',
+							coordinates: [userPos, startPt]
+						}
+					};
+
+					if (map.getSource('route-connector')) {
+						map.getSource('route-connector').setData(connectorGeojson);
+					} else {
+						map.addSource('route-connector', {
+							type: 'geojson',
+							data: connectorGeojson
+						});
+						map.addLayer({
+							id: 'route-connector',
+							type: 'line',
+							source: 'route-connector',
+							layout: {
+								'line-join': 'round',
+								'line-cap': 'round'
+							},
+							paint: {
+								'line-color': '#475569',
+								'line-width': 4,
+								'line-dasharray': [1.5, 2],
+								'line-opacity': 0.75
+							}
+						});
+					}
+				} else {
+					clearRouteConnector();
+				}
+			} catch (e) {
+				// Style/layer loading error
+			}
+		} else {
+			clearRouteConnector();
+		}
+	}
+
+	// Indoor navigation state
+	let showFloorPlan = false;
+	let indoorBuilding = 'Block 1';
+	let indoorFloor = 'Ground Floor';
+
 	export function navigateTo(targetCoords, locationName = 'Destination') {
-		if (!map || !mapboxgl) return;
+		if (!map) return;
 		currentDestinationName = locationName;
-		startNavigation(locationName); // Pass name to state
+		startNavigation(locationName);
 
-		// Add Dynamic Destination Marker
 		if (destinationMarker) destinationMarker.remove();
-		destinationMarker = new mapboxgl.Marker({ color: '#ff4444' })
+		destinationMarker = new maplibregl.Marker({ color: '#22c55e' })
 			.setLngLat(targetCoords)
-			.setPopup(new mapboxgl.Popup().setHTML(`<b>${locationName}</b>`))
+			.setPopup(new maplibregl.Popup().setHTML(`<b>${locationName}</b>`))
 			.addTo(map);
-		destinationMarker.togglePopup(); // Show it immediately
+		destinationMarker.togglePopup();
 
-		// If we know where the user is, immediately calculate route and focus on user
 		if (userMarker) {
 			currentDestination = targetCoords;
 			const userPos = userMarker.getLngLat();
@@ -71,19 +212,17 @@
 				return;
 			}
 
-			// Initial focus: Go directly to user location at high zoom
 			map.flyTo({
 				center: userCoords,
-				zoom: 19,
-				pitch: CONFIG.DEFAULT_PITCH,
-				bearing: 0,
+				zoom: 20,
+				pitch: 0,
+				bearing: currentHeading || 0,
 				speed: 1.5,
 				curve: 1
 			});
 
-			getRoute(userCoords, targetCoords, false); // Fetch route but don't force overview
+			getRoute(userCoords, targetCoords, false, locationName);
 		} else {
-			// Fallback: wait for GPS
 			if (!navigator.geolocation) {
 				alert('Your device does not support GPS.');
 				return;
@@ -97,29 +236,30 @@
 						return;
 					}
 					map.flyTo({ center: userCoords, zoom: 19 });
-					getRoute(userCoords, targetCoords, false);
+					getRoute(userCoords, targetCoords, false, locationName);
 				},
-				() => alert('Enable GPS to get directions'),
-				{ enableHighAccuracy: true }
+				(err) => {
+					console.warn('GPS getCurrentPosition error:', err.message);
+					alert('Unable to get your GPS location. Please make sure location is enabled and try again.');
+				},
+				{ enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
 			);
 		}
 	}
 
 	export function focusOnLocation(targetCoords, locationName = 'Location') {
-		if (!map || !mapboxgl) return;
+		if (!map) return;
 
-		// Fly to coordinates
 		map.flyTo({
 			center: targetCoords,
-			zoom: 19,
-			pitch: CONFIG.DEFAULT_PITCH,
+			zoom: 19.5,
+			pitch: 70,
 			bearing: 0,
 			speed: 1.2,
 			curve: 1.42
 		});
 
-		// Create popup at location
-		new mapboxgl.Popup({ offset: 25 })
+		const popup = new maplibregl.Popup({ offset: 25 })
 			.setLngLat(targetCoords)
 			.setHTML(
 				`<b>${locationName}</b><br><button id="btn-go-search" class="popup-btn">Go Here</button>`
@@ -133,31 +273,28 @@
 	}
 
 	export function focusOnEvent(targetCoords, locationName, eventTitle) {
-		if (!map || !mapboxgl) return;
+		if (!map) return;
 
-		// Remove existing event marker
 		if (eventMarker) {
 			eventMarker.remove();
 			eventMarker = null;
 		}
 
-		// Smoothly fly to coordinates
 		map.flyTo({
 			center: targetCoords,
-			zoom: 19,
-			pitch: CONFIG.DEFAULT_PITCH,
+			zoom: 19.5,
+			pitch: 70,
 			bearing: 0,
 			speed: 1.2,
 			curve: 1.42
 		});
 
-		// Create popups & markers for event
-		const popup = new mapboxgl.Popup({ offset: 25 })
+		const popup = new maplibregl.Popup({ offset: 25 })
 			.setHTML(
 				`<b>${eventTitle}</b><br><span style="font-size: 12px; color: var(--text-muted);">📍 ${locationName}</span><br><button id="btn-go-event" class="popup-btn">Go Here</button>`
 			);
 
-		eventMarker = new mapboxgl.Marker({ color: '#6366f1' }) // Indigo highlight color
+		eventMarker = new maplibregl.Marker({ color: '#6366f1' })
 			.setLngLat(targetCoords)
 			.setPopup(popup)
 			.addTo(map);
@@ -174,95 +311,101 @@
 		}, 50);
 	}
 
-	/* ---------------------------------------------------------
-     LIFECYCLE
-  --------------------------------------------------------- */
-	onMount(() => {
-		const script = document.createElement('script');
-		script.src = 'https://api.mapbox.com/mapbox-gl-js/v3.0.0/mapbox-gl.js';
-		script.onload = initMap;
-		document.body.appendChild(script);
-	});
+	onMount(async () => {
+		if (!browser) return;
 
-	onDestroy(() => {
-		if (watchId) navigator.geolocation.clearWatch(watchId);
-		if (navInterval) clearInterval(navInterval);
-		if (mapCanvasContainer) {
-			mapCanvasContainer.removeEventListener('wheel', handleControlledWheel);
-		}
-		if (map) map.remove();
-	});
-
-	/* ---------------------------------------------------------
-     INIT MAP
-  --------------------------------------------------------- */
-	function initMap() {
-		mapboxgl = window.mapboxgl;
-		const token = CONFIG.ACCESS_TOKEN;
-
-		if (!token || token === 'undefined') {
-			console.error('Mapbox Access Token is missing or undefined.');
+		const apiKey = CONFIG.OLA_MAPS_API_KEY;
+		if (!apiKey || apiKey === 'your_ola_maps_api_key_here') {
+			console.error('Ola Maps API Key is missing.');
 			alert(
-				'Mapbox Token Missing! 🛑\n\nPlease ensure you have a .env file with VITE_MAPBOX_TOKEN correctly set and restart your terminal.'
+				'Ola Maps API Key Missing!\n\nPlease set VITE_OLA_MAPS_API_KEY in your .env file.\nGet a key at https://cloud.olakrutrim.com -> Credentials'
 			);
 			return;
 		}
 
-		mapboxgl.accessToken = token;
-
-		map = new mapboxgl.Map({
+		map = new maplibregl.Map({
 			container: 'map',
-			style: 'mapbox://styles/mapbox/satellite-streets-v12',
-			center: [77.4395, 12.8622], // Christ University campus center
+			style: OLA_STYLE,
+			center: [77.4395, 12.8622],
 			zoom: 18,
 			maxZoom: CONFIG.MAX_ZOOM,
 			minZoom: CONFIG.MIN_ZOOM,
 			pitch: CONFIG.DEFAULT_PITCH,
 			bearing: 0,
-			attributionControl: false,
-			cooperativeGestures: false,
 			scrollZoom: false,
-			touchZoomRotate: true,
-			maxBounds: MAP_BOUNDS
+			maxBounds: MAP_BOUNDS,
+			transformRequest: (url) => {
+				if (url.startsWith('https://api.olamaps.io')) {
+					if (useClassicMode) {
+						const separator = url.includes('?') ? '&' : '?';
+						return { url: `${url}${separator}api_key=${apiKey}` };
+					}
+					const cleanUrl = url.replace(/[?&]api_key=[^&]+/, '');
+					const origin = typeof self !== 'undefined' && self.location ? self.location.origin : (typeof window !== 'undefined' ? window.location.origin : '');
+					const absoluteUrl = new URL(`/api/ola-proxy?url=${encodeURIComponent(cleanUrl)}`, origin).toString();
+					return {
+						url: absoluteUrl
+					};
+				}
+				return { url };
+			}
 		});
 
 		mapCanvasContainer = map.getCanvasContainer();
 		mapCanvasContainer.addEventListener('wheel', handleControlledWheel, { passive: false });
 
-		map.addControl(new mapboxgl.NavigationControl(), 'top-right');
-		map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
-
 		map.on('load', () => {
 			loadCampusLayers();
-			loadTerrainAndSky();
-			// loadEventMarker(); // REMOVED HARDCODED MARKER
-						const layers = map.getStyle().layers;
-
-layers.forEach((layer) => {
-	if (layer.type === 'symbol' && layer.id !== 'campus-labels') {
-		map.setLayoutProperty(layer.id, 'visibility', 'none');
-	}
-});
 			startLiveTracking();
+			loadEventBanners();
+
+			if (GOOGLE_3D_ENABLED) {
+				map.once('idle', async () => {
+					if (threeScene) {
+						await initGoogleTiles(threeScene);
+						googleTilesLoaded = true;
+					}
+				});
+			}
+
 			dispatch('ready');
 		});
 
-		// Initial ease-in
 		map.easeTo({
 			pitch: CONFIG.DEFAULT_PITCH,
 			bearing: 0,
 			duration: CONFIG.ANIMATION_DURATION
 		});
 
-		// --- INTERACTION HANDLING ---
-		// Stop tracking if user manually moves the map
 		map.on('dragstart', handleUserInteraction);
 		map.on('zoomstart', handleUserInteraction);
 		map.on('pitchstart', handleUserInteraction);
-	}
+
+		map.on('rotate', applyHeadingRotation);
+	});
+
+	onDestroy(() => {
+		if (watchId) navigator.geolocation.clearWatch(watchId);
+		if (navInterval) clearInterval(navInterval);
+		if (orientationHandler) {
+			window.removeEventListener('deviceorientation', orientationHandler, true);
+			orientationHandler = null;
+		}
+		stopRouteDashAnimation();
+		if (arrivalPulseTimeout) clearTimeout(arrivalPulseTimeout);
+		if (google3D) {
+			google3D.destroy(threeScene);
+			google3D = null;
+		}
+		if (mapCanvasContainer) {
+			mapCanvasContainer.removeEventListener('wheel', handleControlledWheel);
+		}
+		if (map) map.remove();
+		eventBanners.forEach(m => m.remove());
+		eventBanners = [];
+	});
 
 	function handleUserInteraction(e) {
-		// Only show recenter button if the interaction originated from the user (touch/mouse)
 		if (e && e.originalEvent && !isManualLocation) {
 			isManualLocation = true;
 			showRecenterBtn = true;
@@ -273,38 +416,48 @@ layers.forEach((layer) => {
 		if (!map) return;
 		isNavigating = true;
 		showRecenterBtn = false;
+		showNavOverlay = true;
 
-		// Dispatch event to parent
 		dispatch('navigationStart', { name: locationName });
 
-		// Close any open popups to reduce clutter
-		const popups = document.getElementsByClassName('mapboxgl-popup');
+		const popups = document.getElementsByClassName('maplibregl-popup');
 		if (popups.length) {
 			for (let i = 0; i < popups.length; i++) {
 				popups[i].remove();
 			}
 		}
 
-		// Clear existing interval if any
+		startRouteDashAnimation();
+
 		if (navInterval) clearInterval(navInterval);
 
-		// Start dynamic route updates (don't move camera focus)
-		// Reduced frequency (10s) to save battery/resources
 		navInterval = setInterval(() => {
 			if (isNavigating && userMarker && currentDestination) {
 				const userPos = userMarker.getLngLat().toArray();
 				if (isInsideCampus(userPos)) {
-					getRoute(userPos, currentDestination, false);
+					getRoute(userPos, currentDestination, false, currentDestinationName);
 				}
 			}
-		}, 20000); // Keep API usage low while walking.
+		}, 30000);
+	}
+
+	export function enterIndoorMode(building = 'Block 1') {
+		indoorBuilding = building;
+		showFloorPlan = true;
+		indoorFloor = 'Ground Floor';
+	}
+
+	export function exitIndoorMode() {
+		showFloorPlan = false;
+		indoorBuilding = '';
+		indoorFloor = 'Ground Floor';
 	}
 
 	export function stopNavigation() {
 		isNavigating = false;
 		showRecenterBtn = true;
+		showNavOverlay = false;
 
-		// Dispatch event to parent
 		dispatch('navigationEnd');
 
 		if (navInterval) {
@@ -312,13 +465,17 @@ layers.forEach((layer) => {
 			navInterval = null;
 		}
 
-		// Clear Destination Marker
+		stopRouteDashAnimation();
+
+		distanceRemaining = null;
+		etaMinutes = null;
+		nextInstruction = '';
+
 		if (destinationMarker) {
 			destinationMarker.remove();
 			destinationMarker = null;
 		}
 
-		// Clear the route line
 		if (map && map.getSource('route')) {
 			map.getSource('route').setData({
 				type: 'Feature',
@@ -329,10 +486,12 @@ layers.forEach((layer) => {
 				}
 			});
 		}
+		activeRouteCoords = [];
+		clearRouteConnector();
 	}
 
 	export function handleRecenter() {
-		isManualLocation = false; // Resume GPS
+		isManualLocation = false;
 		showRecenterBtn = false;
 
 		if (userMarker) {
@@ -340,8 +499,8 @@ layers.forEach((layer) => {
 			const currentZoom = map.getZoom();
 			map.flyTo({
 				center: pos,
-				zoom: Math.max(currentZoom, 19), // Don't zoom out if already closer
-				pitch: CONFIG.DEFAULT_PITCH,
+				zoom: Math.max(currentZoom, 19.5),
+				pitch: isNavigating ? 0 : 65,
 				bearing: 0,
 				speed: 1.2,
 				curve: 1.42
@@ -351,13 +510,9 @@ layers.forEach((layer) => {
 		}
 	}
 
-	/* ---------------------------------------------------------
-     GPS TRACKING
-  --------------------------------------------------------- */
 	function startLiveTracking() {
 		if (!navigator.geolocation) return;
 
-		// Initialize Accuracy Source & Layer
 		if (!map.getSource('user-accuracy')) {
 			map.addSource('user-accuracy', {
 				type: 'geojson',
@@ -369,88 +524,143 @@ layers.forEach((layer) => {
 					type: 'fill',
 					source: 'user-accuracy',
 					paint: {
-						'fill-color': '#00aaff',
-						'fill-opacity': 0.15
+						'fill-color': '#3b82f6',
+						'fill-opacity': 0.12
 					}
-				},
-				'campus-labels'
-			); // Put below labels
+				}
+			);
+		}
+
+		function onPosition(pos) {
+			gpsRetryCount = 0;
+			const lng = pos.coords.longitude;
+			const lat = pos.coords.latitude;
+			const heading = pos.coords.heading;
+			const accuracy = pos.coords.accuracy;
+
+			const userPos = [lng, lat];
+			gpsAccuracy = accuracy ?? null;
+
+			if (heading !== null && !Number.isNaN(heading)) {
+				currentHeading = heading;
+				hasRealHeading = true;
+				applyHeadingRotation();
+			}
+
+			if (!userMarker) {
+				const el = document.createElement('div');
+				el.className = 'user-marker-wrap';
+				const cone = document.createElement('div');
+				cone.className = 'user-heading-cone';
+				el.appendChild(cone);
+				const dot = document.createElement('div');
+				dot.className = 'user-marker-glow';
+				el.appendChild(dot);
+
+				userHeadingConeEl = cone;
+
+				userMarker = new maplibregl.Marker({ element: el, draggable: true })
+					.setLngLat(userPos)
+					.addTo(map);
+
+				userMarker.on('dragstart', () => {
+					isManualLocation = true;
+					stopNavigation();
+				});
+
+				startOrientationTracking();
+
+				dispatch('gps-acquired', { accuracy });
+			} else {
+				if (!isManualLocation) {
+					userMarker.setLngLat(userPos);
+				}
+			}
+
+			if (isManualLocation) {
+				const source = map.getSource('user-accuracy');
+				if (source) source.setData({ type: 'FeatureCollection', features: [] });
+			} else if (accuracy) {
+				const circleFeature = createGeoJSONCircle([lng, lat], accuracy / 1000);
+				const source = map.getSource('user-accuracy');
+				if (source) {
+					source.setData({
+						type: 'FeatureCollection',
+						features: [circleFeature]
+					});
+				}
+			}
+
+			if (isNavigating && !isManualLocation) {
+				map.easeTo({
+					center: userPos,
+					pitch: 0,
+					zoom: Math.max(map.getZoom(), 19.5),
+					bearing: currentHeading || heading || 0,
+					duration: 1000,
+					easing: (t) => t
+				});
+
+				if (currentDestination) {
+					const dist = getDistance(userPos, currentDestination);
+
+					distanceRemaining = Math.round(dist);
+					etaMinutes = Math.max(1, Math.round(dist / 1.4 / 60));
+					nextInstruction = buildInstruction(userPos, currentDestination);
+					dispatch('navProgress', {
+						distanceRemaining,
+						etaMinutes,
+						nextInstruction
+					});
+
+					if (dist < 15) {
+						triggerArrivalCelebration(currentDestination);
+						dispatch('arrival', { destinationName: currentDestinationName });
+						stopNavigation();
+					}
+				}
+			}
+		}
+
+		function onError(err) {
+			console.warn('GPS Error:', err.message);
+			gpsRetryCount++;
+			if (err.code === 1) {
+				dispatch('gps-error', { message: 'Location permission denied. Enable location in your browser settings.' });
+			} else if (err.code === 2 || err.code === 3) {
+				if (gpsRetryCount <= 3) {
+					setTimeout(() => {
+						if (!watchId) {
+							navigator.geolocation.getCurrentPosition(onPosition, onError, {
+								enableHighAccuracy: true,
+								timeout: 15000,
+								maximumAge: 5000
+							});
+						}
+					}, 3000);
+				} else if (gpsRetryCount <= 5) {
+					setTimeout(() => {
+						if (!watchId) {
+							navigator.geolocation.getCurrentPosition(onPosition, onError, {
+								enableHighAccuracy: false,
+								timeout: 20000,
+								maximumAge: 10000
+							});
+						}
+					}, 5000);
+				}
+			}
 		}
 
 		watchId = navigator.geolocation.watchPosition(
-			(pos) => {
-				const lng = pos.coords.longitude;
-				const lat = pos.coords.latitude;
-				const heading = pos.coords.heading;
-				const accuracy = pos.coords.accuracy; // Accuracy in meters
-
-				const userPos = [lng, lat];
-
-				// Update or Create Marker
-				if (!userMarker) {
-					const el = document.createElement('div');
-					el.className = 'user-marker-glow';
-					userMarker = new mapboxgl.Marker({ element: el, draggable: true })
-						.setLngLat(userPos)
-						.addTo(map);
-
-					userMarker.on('dragstart', () => {
-						isManualLocation = true;
-						stopNavigation();
-					});
-				} else {
-					if (!isManualLocation) {
-						userMarker.setLngLat(userPos);
-					}
-				}
-
-				// Accuracy Circle Logic
-				if (isManualLocation) {
-					const source = map.getSource('user-accuracy');
-					if (source) source.setData({ type: 'FeatureCollection', features: [] });
-				} else if (accuracy) {
-					const circleFeature = createGeoJSONCircle([lng, lat], accuracy / 1000);
-					const source = map.getSource('user-accuracy');
-					if (source) {
-						source.setData({
-							type: 'FeatureCollection',
-							features: [circleFeature]
-						});
-					}
-				}
-
-				// Follow User if Navigating
-				if (isNavigating && !isManualLocation) {
-					map.easeTo({
-						center: userPos,
-						bearing: heading ?? 0,
-						duration: 1000,
-						easing: (t) => t
-					});
-
-					// Arrival Detection
-					if (currentDestination) {
-						const dist = getDistance(userPos, currentDestination);
-
-						if (dist < 15) {
-							// 15 meters
-							dispatch('arrival', { destinationName: currentDestinationName });
-							stopNavigation();
-						}
-					}
-				}
-			},
-			(err) => {
-				console.error('GPS Error:', err);
-				if (err.code === 1) alert('Please enable Location permissions to use navigation.');
-			},
-			{ enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+			onPosition,
+			onError,
+			{ enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
 		);
 	}
 
-	// Haversine formula to calculate distance in meters
 	function getDistance(coord1, coord2) {
-		const R = 6371000; // Radius of Earth in meters
+		const R = 6371000;
 		const dLat = ((coord2[1] - coord1[1]) * Math.PI) / 180;
 		const dLon = ((coord2[0] - coord1[0]) * Math.PI) / 180;
 		const a =
@@ -461,6 +671,184 @@ layers.forEach((layer) => {
 				Math.sin(dLon / 2);
 		const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 		return R * c;
+	}
+
+	function bearingBetween(from, to) {
+		const φ1 = (from[1] * Math.PI) / 180;
+		const φ2 = (to[1] * Math.PI) / 180;
+		const λ1 = (from[0] * Math.PI) / 180;
+		const λ2 = (to[0] * Math.PI) / 180;
+		const y = Math.sin(λ2 - λ1) * Math.cos(φ2);
+		const x =
+			Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(λ2 - λ1);
+		return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+	}
+
+	function buildInstruction(userPos, dest) {
+		const target = bearingBetween(userPos, dest);
+		if (hasRealHeading) {
+			let diff = ((target - currentHeading + 540) % 360) - 180;
+			if (Math.abs(diff) < 20) return 'Continue straight';
+			if (Math.abs(diff) > 150) return 'Turn around';
+			if (diff > 0) return Math.abs(diff) > 60 ? 'Turn right' : 'Bear right';
+			return Math.abs(diff) > 60 ? 'Turn left' : 'Bear left';
+		}
+		const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+		return `Head ${dirs[Math.round(target / 45) % 8]}`;
+	}
+
+	function getInstructionIcon(instruction) {
+		if (!instruction) return '📍';
+		const lower = instruction.toLowerCase();
+		if (lower.includes('straight')) return '⬆️';
+		if (lower.includes('right')) return lower.includes('bear') ? '↗️' : '➡️';
+		if (lower.includes('left')) return lower.includes('bear') ? '↖️' : '⬅️';
+		if (lower.includes('around')) return '🔄';
+		if (lower.includes('head')) return '🧭';
+		return '🚶';
+	}
+
+	function applyHeadingRotation() {
+		if (!map) return;
+		const heading = hasRealHeading ? currentHeading : map.getBearing();
+		const angle = heading - map.getBearing();
+		if (userHeadingConeEl) {
+			userHeadingConeEl.style.transform = `translate(-50%, -100%) rotate(${angle}deg)`;
+		}
+		if (userMarker) {
+			const glowEl = userMarker.getElement().querySelector('.user-marker-glow');
+			if (glowEl) {
+				if (isNavigating) {
+					glowEl.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+				} else {
+					glowEl.style.transform = `translate(-50%, -50%) rotate(0deg)`;
+				}
+			}
+		}
+	}
+
+	function startOrientationTracking() {
+		if (orientationHandler) return;
+		const handler = (e) => {
+			const heading =
+				typeof e.webkitCompassHeading === 'number'
+					? e.webkitCompassHeading
+					: e.alpha != null
+						? 360 - e.alpha
+						: null;
+			if (heading != null && !Number.isNaN(heading)) {
+				currentHeading = heading;
+				hasRealHeading = true;
+				applyHeadingRotation();
+			}
+		};
+		const attach = () => window.addEventListener('deviceorientation', handler, true);
+		orientationHandler = handler;
+
+		if (
+			typeof DeviceOrientationEvent !== 'undefined' &&
+			typeof DeviceOrientationEvent.requestPermission === 'function'
+		) {
+			const askOnce = () => {
+				DeviceOrientationEvent.requestPermission()
+					.then((state) => state === 'granted' && attach())
+					.catch(() => {});
+				window.removeEventListener('touchend', askOnce);
+			};
+			window.addEventListener('touchend', askOnce, { once: true });
+		} else {
+			attach();
+		}
+	}
+
+	function triggerArrivalCelebration(dest) {
+		if (navigator.vibrate) navigator.vibrate([100, 50, 100, 50, 200]);
+		if (!map) return;
+
+		if (!map.getSource('arrival-pulse')) {
+			map.addSource('arrival-pulse', {
+				type: 'geojson',
+				data: { type: 'FeatureCollection', features: [] }
+			});
+			map.addLayer({
+				id: 'arrival-pulse-fill',
+				type: 'circle',
+				source: 'arrival-pulse',
+				paint: {
+					'circle-radius': 0,
+					'circle-color': '#22c55e',
+					'circle-opacity': 0.45,
+					'circle-stroke-color': '#22c55e',
+					'circle-stroke-width': 3,
+					'circle-stroke-opacity': 0.9
+				}
+			});
+		}
+		map.getSource('arrival-pulse').setData({
+			type: 'Feature',
+			geometry: { type: 'Point', coordinates: dest }
+		});
+
+		let start = null;
+		const step = (ts) => {
+			if (!start) start = ts;
+			const p = Math.min((ts - start) / 1400, 1);
+			if (map.getLayer('arrival-pulse-fill')) {
+				map.setPaintProperty('arrival-pulse-fill', 'circle-radius', 80 * p);
+				map.setPaintProperty('arrival-pulse-fill', 'circle-opacity', 0.45 * (1 - p));
+				map.setPaintProperty(
+					'arrival-pulse-fill',
+					'circle-stroke-opacity',
+					0.9 * (1 - p)
+				);
+			}
+			if (p < 1) requestAnimationFrame(step);
+			else if (map.getSource('arrival-pulse')) {
+				arrivalPulseTimeout = setTimeout(() => {
+					map.getSource('arrival-pulse')?.setData({
+						type: 'FeatureCollection',
+						features: []
+					});
+				}, 200);
+			}
+		};
+		requestAnimationFrame(step);
+	}
+
+	function startRouteDashAnimation() {
+		if (routeDashAnimId) return;
+		const dashSequence = [
+			[0, 4, 3, 2],
+			[0.5, 4, 3, 1.5],
+			[1, 4, 3, 1],
+			[1.5, 4, 3, 0.5],
+			[2, 4, 3, 0],
+			[2.5, 3.5, 3, 0],
+			[3, 3, 3, 0],
+			[3.5, 2.5, 3, 0.5]
+		];
+		let step = 0;
+		let last = 0;
+		const tick = (ts) => {
+			if (ts - last > 55) {
+				if (map && map.getLayer('route')) {
+					map.setPaintProperty('route', 'line-dasharray', dashSequence[step]);
+				}
+				step = (step + 1) % dashSequence.length;
+				last = ts;
+			}
+			if (isNavigating) {
+				routeDashAnimId = requestAnimationFrame(tick);
+			} else {
+				routeDashAnimId = null;
+			}
+		};
+		routeDashAnimId = requestAnimationFrame(tick);
+	}
+
+	function stopRouteDashAnimation() {
+		if (routeDashAnimId) cancelAnimationFrame(routeDashAnimId);
+		routeDashAnimId = null;
 	}
 
 	function handleControlledWheel(event) {
@@ -498,8 +886,8 @@ layers.forEach((layer) => {
 		const [lng, lat] = targetCoords;
 		const isAppleDevice = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent);
 		const label = encodeURIComponent(locationName || 'Campus destination');
-		const googleUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
-		const appleUrl = `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d&q=${label}`;
+		const googleUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking`;
+		const appleUrl = `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=w&q=${label}`;
 
 		alert(
 			`You are outside the campus.\n\nWe will open ${isAppleDevice ? 'Apple Maps' : 'Google Maps'} to guide you to ${locationName} first. Once you reach campus, reopen CAPS Navigator for precise walking directions inside campus.`
@@ -508,7 +896,6 @@ layers.forEach((layer) => {
 		window.location.href = isAppleDevice ? appleUrl : googleUrl;
 	}
 
-	// Helper: Create a circular polygon around a point
 	function createGeoJSONCircle(center, radiusInKm, points = 64) {
 		const coords = { longitude: center[0], latitude: center[1] };
 		const km = radiusInKm;
@@ -523,7 +910,7 @@ layers.forEach((layer) => {
 			y = distanceY * Math.sin(theta);
 			ret.push([coords.longitude + x, coords.latitude + y]);
 		}
-		ret.push(ret[0]); // Close the ring
+		ret.push(ret[0]);
 
 		return {
 			type: 'Feature',
@@ -534,40 +921,78 @@ layers.forEach((layer) => {
 		};
 	}
 
-	/* ---------------------------------------------------------
-     LOADERS & LAYERS
-  --------------------------------------------------------- */
 	function loadCampusLayers() {
 		map.addSource('campus', {
 			type: 'geojson',
 			data: '/map_main.geojson'
 		});
 
-		// 1. Polygons Fill
 		map.addLayer({
 			id: 'campus-fill',
 			type: 'fill',
 			source: 'campus',
-			filter: ['==', '$type', 'Polygon'], // Explicitly only polygons
+			filter: ['==', '$type', 'Polygon'],
 			paint: {
 				'fill-color': ['get', 'color'],
-				'fill-opacity': 0.5
+				'fill-opacity': 0.08
 			}
 		});
 
-		// 2. Polygon Outlines
+		map.addLayer({
+			id: 'campus-buildings',
+			type: 'fill-extrusion',
+			source: 'campus',
+			filter: ['==', '$type', 'Polygon'],
+			paint: {
+				'fill-extrusion-color': [
+					'match',
+					['get', 'name'],
+					'Block 1', BUILDING_COLORS['Block 1'],
+					'Block 3', BUILDING_COLORS['Block 3'],
+					'Block 4', BUILDING_COLORS['Block 4'],
+					'Block 5', BUILDING_COLORS['Block 5'],
+					'Block 6', BUILDING_COLORS['Block 6'],
+					'Open Auditorium', BUILDING_COLORS['Open Auditorium'],
+					'#475569'
+				],
+				'fill-extrusion-height': [
+					'match',
+					['get', 'name'],
+					'Block 1', BUILDING_HEIGHTS['Block 1'],
+					'Block 3', BUILDING_HEIGHTS['Block 3'],
+					'Block 4', BUILDING_HEIGHTS['Block 4'],
+					'Block 5', BUILDING_HEIGHTS['Block 5'],
+					'Block 6', BUILDING_HEIGHTS['Block 6'],
+					'Open Auditorium', BUILDING_HEIGHTS['Open Auditorium'],
+					30
+				],
+				'fill-extrusion-base': 0,
+				'fill-extrusion-opacity': 0,
+				'fill-extrusion-vertical-gradient': true
+			}
+		});
+
+		if (!threeCustomLayer) {
+			threeCustomLayer = createThreeCustomLayer();
+			map.addLayer(threeCustomLayer);
+		}
+
+		map.once('idle', () => {
+			void rebuildThreeModels();
+		});
+
 		map.addLayer({
 			id: 'campus-outline',
 			type: 'line',
 			source: 'campus',
 			filter: ['==', '$type', 'Polygon'],
 			paint: {
-				'line-color': '#ffffff',
-				'line-width': 1.5
+				'line-color': '#1e293b',
+				'line-width': 1.5,
+				'line-opacity': 0.5
 			}
 		});
 
-		// 3. Paths (LineStrings) - Make them POP
 		map.addLayer({
 			id: 'campus-paths',
 			type: 'line',
@@ -578,9 +1003,10 @@ layers.forEach((layer) => {
 				'line-cap': 'round'
 			},
 			paint: {
-				'line-color': '#D3D3D3',
-				'line-width': 4,
-				'line-opacity': 0.9
+				'line-color': '#64748b',
+				'line-width': 3,
+				'line-opacity': 0.35,
+				'line-dasharray': [1, 2]
 			}
 		});
 
@@ -589,26 +1015,35 @@ layers.forEach((layer) => {
 			id: 'campus-labels',
 			type: 'symbol',
 			source: 'campus',
+			minzoom: 17,
 			layout: {
 				'text-field': ['get', 'name'],
-				'text-size': isMobile ? 10 : 13,
-				'text-offset': isMobile ? [0, 1.5] : [0, 1],
-				'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold']
+				'text-size': isMobile ? 12 : 15,
+				'text-offset': isMobile ? [0, 1.8] : [0, 1.2],
+				'text-font': ['Open Sans Regular', 'Noto Sans Regular', 'Arial Unicode MS Regular'],
+				'text-anchor': 'bottom',
+				'text-allow-overlap': false
 			},
 			paint: {
-				'text-color': '#ffffff',
-				'text-halo-color': 'rgba(0,0,0,0.8)',
-				'text-halo-width': 1.5
+				'text-color': '#0f172a',
+				'text-halo-color': '#ffffff',
+				'text-halo-width': 3,
+				'text-halo-blur': 1
 			}
 		});
 
-		// Click Handler
-		map.on('click', 'campus-fill', (e) => {
-			const feature = e.features[0];
+		map.on('mousemove', (e) => {
+			const hover = map.queryRenderedFeatures(e.point, { layers: ['campus-fill', 'campus-buildings'] });
+			map.getCanvas().style.cursor = hover.length ? 'pointer' : '';
+		});
+
+		map.on('click', (e) => {
+			const features = map.queryRenderedFeatures(e.point, { layers: ['campus-fill', 'campus-buildings'] });
+			if (!features.length) return;
+			const feature = features[0];
 			const name = feature.properties.name;
 			if (!name) return;
 
-			// Use destination property if available, otherwise use polygon center
 			let targetCoords;
 			const dest = feature.properties.destination;
 
@@ -617,7 +1052,6 @@ layers.forEach((layer) => {
 					const parsedDest = typeof dest === 'string' ? JSON.parse(dest) : dest;
 					if (Array.isArray(parsedDest) && parsedDest.length >= 2) {
 						targetCoords = [Number(parsedDest[0]), Number(parsedDest[1])];
-						console.log(`✓ Map click ${name}: Using precise destination`, targetCoords);
 					}
 				} catch (err) {
 					console.warn('Error parsing destination:', err);
@@ -625,11 +1059,9 @@ layers.forEach((layer) => {
 			}
 
 			if (!targetCoords) {
-				// Fallback: use first coordinate of polygon (remove elevation if present)
 				const coordinates = feature.geometry.coordinates[0];
 				const firstCoord = coordinates[0];
 				targetCoords = Array.isArray(firstCoord) ? firstCoord.slice(0, 2) : firstCoord;
-				console.log(`⚠ Map click ${name}: Using fallback coords`, targetCoords);
 			}
 
 			dispatch('selectBuilding', {
@@ -638,9 +1070,11 @@ layers.forEach((layer) => {
 				coordinates: targetCoords
 			});
 
-			new mapboxgl.Popup({ offset: 25 })
+			const popup = new maplibregl.Popup({ offset: 25 })
 				.setLngLat(e.lngLat)
-				.setHTML(`<b>${name}</b><br><button id="btn-go" class="popup-btn">Go Here</button>`)
+				.setHTML(
+					`<div class="popup-content"><b>${name}</b><button id="btn-go" class="popup-btn">🚶 Walk Here</button></div>`
+				)
 				.addTo(map);
 
 			setTimeout(() => {
@@ -650,40 +1084,309 @@ layers.forEach((layer) => {
 		});
 	}
 
-	function loadTerrainAndSky() {
-		map.addSource('mapbox-dem', {
-			type: 'raster-dem',
-			url: 'mapbox://mapbox.terrain-rgb',
-			tileSize: 512,
-			maxzoom: 14
-		});
-		map.setTerrain({ source: 'mapbox-dem', exaggeration: CONFIG.TERRAIN_EXAGGERATION });
+	function createThreeCustomLayer() {
+		return {
+			id: 'campus-3d-models',
+			type: 'custom',
+			renderingMode: '3d',
+			onAdd(mapInstance, gl) {
+				threeScene = new THREE.Scene();
+				threeCamera = new THREE.PerspectiveCamera();
+				threeRenderer = new THREE.WebGLRenderer({
+					canvas: mapInstance.getCanvas(),
+					context: gl,
+					antialias: true
+				});
+				threeRenderer.autoClear = false;
+				threeRenderer.outputColorSpace = THREE.SRGBColorSpace;
+				threeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+				threeRenderer.toneMappingExposure = 1.2;
 
-		map.addLayer({
-			id: 'sky',
-			type: 'sky',
-			paint: {
-				'sky-type': 'atmosphere',
-				'sky-atmosphere-sun': [0.0, 0.0],
-				'sky-atmosphere-sun-intensity': 15
+				const ambient = new THREE.AmbientLight(0xffffff, 0.5);
+				threeScene.add(ambient);
+
+				const hemi = new THREE.HemisphereLight(0x87ceeb, 0x3a3a3a, 0.8);
+				threeScene.add(hemi);
+
+				const sun = new THREE.DirectionalLight(0xffeedd, 2.0);
+				sun.position.set(200, 500, 300);
+				threeScene.add(sun);
+
+				const fill = new THREE.DirectionalLight(0x4488ff, 0.4);
+				fill.position.set(-200, 100, -300);
+				threeScene.add(fill);
+			},
+			render(gl, matrix) {
+				if (!threeRenderer || !threeScene || !threeCamera) return;
+				if (isNavigating && !useClassicMode) return; // Hide 3D models when navigating!
+				threeCamera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
+				threeRenderer.resetState();
+				threeRenderer.render(threeScene, threeCamera);
+				map.triggerRepaint();
+			},
+			onRemove() {
+				threeModelCache.clear();
+				threeScene = null;
+				threeCamera = null;
+				threeRenderer = null;
 			}
-		});
+		};
 	}
 
-	/* ---------------------------------------------------------
-     ROUTING
-  --------------------------------------------------------- */
-	async function getRoute(start, end, fitToRoute = false) {
+	async function loadEventBanners() {
+		if (!map) return;
+		try {
+			const res = await fetch('/api/events');
+			if (!res.ok) return;
+			const events = await res.json();
+			const today = new Date().toISOString().split('T')[0];
+
+			// Group events by location coordinates
+			const groups = {};
+			for (const event of events) {
+				if (event.date < today) continue;
+
+				const coords = event.location?.coordinates ||
+					(event.longitude != null && event.latitude != null
+						? [Number(event.longitude), Number(event.latitude)]
+						: null);
+				if (!coords || coords.length < 2) continue;
+
+				const key = `${coords[1].toFixed(5)},${coords[0].toFixed(5)}`;
+				if (!groups[key]) {
+					groups[key] = {
+						coords,
+						events: [],
+						locationName: event.location?.name || ''
+					};
+				}
+				groups[key].events.push(event);
+			}
+
+			Object.values(groups).forEach(({ coords, events: groupEvents, locationName }) => {
+				const el = document.createElement('div');
+				el.className = 'event-banner-marker';
+
+				let title = '';
+				let domainIcon = '📌';
+
+				if (groupEvents.length === 1) {
+					const event = groupEvents[0];
+					title = event.title || 'Event';
+					const domain = event.domain || '';
+					if (domain === 'Cultural') domainIcon = '🎭';
+					else if (domain === 'Technical') domainIcon = '💻';
+					else if (domain === 'Academic') domainIcon = '📚';
+					else if (domain === 'Sports') domainIcon = '🏆';
+				} else {
+					domainIcon = '✨';
+					const firstEvent = groupEvents[0];
+					const count = groupEvents.length - 1;
+					title = `${firstEvent.title} + ${count} more`;
+				}
+
+				el.innerHTML = `
+					<div class="event-banner">
+						<span class="event-banner-dot"></span>
+						<span class="event-banner-icon">${domainIcon}</span>
+						<span class="event-banner-title">${title}</span>
+					</div>
+				`;
+
+				el.addEventListener('click', () => {
+					dispatch('selectBuilding', { name: locationName });
+				});
+
+				const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+					.setLngLat([coords[0], coords[1]])
+					.addTo(map);
+
+				eventBanners.push(marker);
+			});
+		} catch (err) {
+			console.warn('Event banners failed:', err);
+		}
+	}
+
+	function handleIndoorRoomSelect(event) {
+		const { name, coords, floor, building } = event.detail;
+		if (!name || !coords) return;
+		indoorFloor = floor;
+
+		// Navigate to the room entrance using indoor routing
+		const entranceCoords = [coords[0], coords[1]];
+		navigateTo(entranceCoords, `${building} - ${name} (${floor})`);
+	}
+
+	async function initGoogleTiles(scene) {
+		if (googleTilesLoaded) return;
+		try {
+			const { Google3DLoader } = await import('../google3d-overlay.js');
+			google3D = new Google3DLoader(map, GOOGLE_API_KEY);
+			await google3D.loadIntoScene(scene);
+		} catch (err) {
+			console.warn('Google 3D tiles init failed:', err);
+		}
+	}
+
+	async function rebuildThreeModels() {
+		if (!map || !threeScene) return;
+		const loader = new GLTFLoader();
+		const MercatorCoordinate = maplibregl.MercatorCoordinate;
+		if (!MercatorCoordinate) return;
+
+		for (let index = threeScene.children.length - 1; index >= 0; index--) {
+			const child = threeScene.children[index];
+			if (child.userData?.isCampusModel) {
+				threeScene.remove(child);
+			}
+		}
+
+		const features = map.querySourceFeatures('campus') || [];
+		for (const feature of features) {
+			const name = feature?.properties?.name;
+			if (!name || feature.geometry?.type !== 'Polygon') continue;
+
+			const modelUrl = MODEL_REGISTRY[name] || DEFAULT_MODEL_URL;
+			if (!modelUrl) continue;
+
+			let gltf = threeModelCache.get(modelUrl);
+			if (!gltf) {
+				try {
+					gltf = await loader.loadAsync(modelUrl);
+					threeModelCache.set(modelUrl, gltf);
+				} catch (error) {
+					continue;
+				}
+			}
+
+			const clone = gltf.scene.clone(true);
+			clone.userData.isCampusModel = true;
+
+			const coordinates = feature.geometry.coordinates?.[0];
+			if (!coordinates || !coordinates.length) continue;
+
+			const center = coordinates.reduce(
+				(accumulator, point) => {
+					accumulator[0] += point[0];
+					accumulator[1] += point[1];
+					return accumulator;
+				},
+				[0, 0]
+			);
+			center[0] /= coordinates.length;
+			center[1] /= coordinates.length;
+
+			const bounds = new THREE.Box3().setFromObject(clone);
+			const size = bounds.getSize(new THREE.Vector3());
+			const maxDimension = Math.max(size.x, size.y, size.z) || 1;
+			const scale = MODEL_SCALES[name] || 0.22;
+
+			const altitude = (feature.properties?.height || BUILDING_HEIGHTS[name] || 30) * 1.12;
+			const mercator = MercatorCoordinate.fromLngLat(
+				{lng: center[0], lat: center[1]},
+				altitude
+			);
+			const meterScale = mercator.meterInMercatorCoordinateUnits();
+			clone.scale.setScalar((scale / maxDimension) * meterScale);
+
+			clone.position.set(mercator.x, mercator.y, mercator.z);
+			clone.rotation.x = Math.PI / 2;
+			clone.rotation.z = THREE.MathUtils.degToRad(feature.properties?.bearing || 0);
+
+			threeScene.add(clone);
+		}
+	}
+
+	function decodePolyline(encoded) {
+		if (!encoded) return [];
+		const len = encoded.length;
+		let index = 0;
+		const array = [];
+		let lat = 0;
+		let lng = 0;
+
+		while (index < len) {
+			let b;
+			let shift = 0;
+			let result = 0;
+			do {
+				b = encoded.charCodeAt(index++) - 63;
+				result |= (b & 0x1f) << shift;
+				shift += 5;
+			} while (b >= 0x20);
+			const dlat = ((result & 1) ? ~(result >> 1) : (result >> 1));
+			lat += dlat;
+
+			shift = 0;
+			result = 0;
+			do {
+				b = encoded.charCodeAt(index++) - 63;
+				result |= (b & 0x1f) << shift;
+				shift += 5;
+			} while (b >= 0x20);
+			const dlng = ((result & 1) ? ~(result >> 1) : (result >> 1));
+			lng += dlng;
+
+			array.push([lng * 1e-5, lat * 1e-5]);
+		}
+		return array;
+	}
+
+	async function getRoute(start, end, fitToRoute = false, destinationName = '') {
 		if (!map || !map.getStyle()) return;
 		try {
-			const cachedRoute = getCachedRoute(start, end);
+			let targetEnd = end;
+			let isBlock3Override = false;
+
+			const lowerName = (destinationName || '').toLowerCase();
+			const isNearBlock3 = end && Math.abs(end[0] - 77.4388) < 0.00015 && Math.abs(end[1] - 12.8622) < 0.00015;
+
+			if (
+				lowerName.includes('block 3') ||
+				lowerName.includes('electric') ||
+				lowerName.includes('caps') ||
+				lowerName.includes('health') ||
+				isNearBlock3
+			) {
+				targetEnd = [77.4388, 12.86215];
+				isBlock3Override = true;
+			}
+
+			const cachedRoute = getCachedRoute(start, targetEnd);
 			if (cachedRoute) {
-				drawRoute(cachedRoute, fitToRoute);
+				const finalCoords = [...cachedRoute];
+				if (isBlock3Override) {
+					const lastPoint = finalCoords[finalCoords.length - 1];
+					if (Math.abs(lastPoint[0] - 77.4388) > 0.0001 || Math.abs(lastPoint[1] - 12.8622) > 0.0001) {
+						finalCoords.push([77.4388, 12.8622]);
+					}
+				}
+				drawRoute(finalCoords, fitToRoute);
 				return;
 			}
 
-			const url = `https://api.mapbox.com/directions/v5/mapbox/walking/${start[0]},${start[1]};${end[0]},${end[1]}?geometries=geojson&overview=full&access_token=${mapboxgl.accessToken}`;
-			const res = await fetch(url);
+			let res;
+			if (useClassicMode) {
+				const url = `${DIRECTIONS_ENDPOINT}?origin=${start[1]},${start[0]}&destination=${targetEnd[1]},${targetEnd[0]}&mode=walking&steps=true&overview=full&alternatives=false&api_key=${CONFIG.OLA_MAPS_API_KEY}`;
+				res = await fetch(url, {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json'
+					},
+					body: '{}'
+				});
+			} else {
+				const url = `${DIRECTIONS_ENDPOINT}?origin=${start[1]},${start[0]}&destination=${targetEnd[1]},${targetEnd[0]}&mode=walking&steps=true&overview=full&alternatives=false`;
+				const proxyUrl = `/api/ola-proxy?url=${encodeURIComponent(url)}`;
+				res = await fetch(proxyUrl, {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json'
+					},
+					body: '{}'
+				});
+			}
 			const data = await res.json();
 
 			if (!data.routes || !data.routes.length) {
@@ -691,9 +1394,21 @@ layers.forEach((layer) => {
 				return;
 			}
 
-			const rawCoords = data.routes[0].geometry.coordinates;
+			const route = data.routes[0];
+			let rawCoords = [];
+			if (route.overview_polyline) {
+				rawCoords = decodePolyline(route.overview_polyline);
+			} else if (route.geometry && route.geometry.coordinates) {
+				rawCoords = route.geometry.coordinates;
+			} else {
+				alert('Route geometry format not recognized.');
+				return;
+			}
 
-			// Extend the route to the exact destination point
+			if (isBlock3Override) {
+				rawCoords.push([77.4388, 12.8622]);
+			}
+
 			if (end && Array.isArray(end) && end.length >= 2) {
 				const lastPoint = rawCoords[rawCoords.length - 1];
 				const isDifferent =
@@ -708,6 +1423,7 @@ layers.forEach((layer) => {
 			drawRoute(rawCoords, fitToRoute);
 		} catch (err) {
 			console.error(err);
+			alert('Routing request failed: ' + err.message);
 		}
 	}
 
@@ -749,6 +1465,7 @@ layers.forEach((layer) => {
 	}
 
 	function drawRoute(coordinates, fitToRoute = false) {
+		activeRouteCoords = coordinates;
 		const geojson = {
 			type: 'Feature',
 			properties: {},
@@ -761,18 +1478,37 @@ layers.forEach((layer) => {
 		if (map.getSource('route')) {
 			map.getSource('route').setData(geojson);
 		} else {
+			map.addSource('route', {
+				type: 'geojson',
+				data: geojson
+			});
 			map.addLayer({
-				id: 'route',
+				id: 'route-bg',
 				type: 'line',
-				source: { type: 'geojson', data: geojson },
+				source: 'route',
 				layout: {
 					'line-join': 'round',
 					'line-cap': 'round'
 				},
 				paint: {
-					'line-color': '#00aaff',
-					'line-width': 6,
-					'line-opacity': 0.85
+					'line-color': '#1d4ed8',
+					'line-width': 22,
+					'line-opacity': 0.3
+				}
+			});
+			map.addLayer({
+				id: 'route',
+				type: 'line',
+				source: 'route',
+				layout: {
+					'line-join': 'round',
+					'line-cap': 'round'
+				},
+				paint: {
+					'line-color': '#3b82f6',
+					'line-width': 16,
+					'line-opacity': 0.95,
+					'line-dasharray': [0, 4, 3, 2]
 				}
 			});
 		}
@@ -783,41 +1519,100 @@ layers.forEach((layer) => {
 	}
 
 	function fitRouteBounds(coordinates) {
-		const bounds = new mapboxgl.LngLatBounds();
-		coordinates.forEach((p) => bounds.extend(p));
-		map.fitBounds(bounds, {
-			padding:
-				window.innerWidth < 769
-					? { top: 120, bottom: 180, left: 40, right: 40 }
-					: { top: 100, bottom: 100, left: 80, right: 430 },
+		let n = -90, s = 90, e = -180, w = 180;
+		coordinates.forEach(p => {
+			n = Math.max(n, p[1]);
+			s = Math.min(s, p[1]);
+			e = Math.max(e, p[0]);
+			w = Math.min(w, p[0]);
+		});
+
+		const padding = window.innerWidth < 769
+			? { top: 120, bottom: 180, left: 40, right: 40 }
+			: { top: 100, bottom: 100, left: 80, right: 430 };
+
+		map.fitBounds([[w, s], [e, n]], {
+			padding,
 			duration: 1500,
 			maxZoom: 19
 		});
 	}
+
+	function clearRouteConnector() {
+		if (map && map.getSource('route-connector')) {
+			map.getSource('route-connector').setData({
+				type: 'FeatureCollection',
+				features: []
+			});
+		}
+	}
 </script>
 
-<div id="map"></div>
+<div class="map-shell">
+	<div id="map"></div>
 
-<!-- Custom UI Elements -->
+	<FloorPlan
+		{map}
+		buildingName={indoorBuilding}
+		visible={showFloorPlan}
+		on:selectRoom={handleIndoorRoomSelect}
+	/>
+
+	{#if showFloorPlan}
+		<button class="exit-indoor-btn" on:click={exitIndoorMode} aria-label="Exit floor plan">
+			<span class="exit-indoor-icon">✕</span>
+			<span class="exit-indoor-text">Exit map view</span>
+		</button>
+	{/if}
+</div>
+
 {#if showRecenterBtn}
 	<button class="recenter-btn" on:click={handleRecenter} aria-label="Recenter Map">
-		<span class="icon">🎯</span>
+		<span class="icon">📍</span>
 	</button>
 {/if}
 
-<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.0.0/mapbox-gl.css" />
+	{#if showNavOverlay}
+	<div class="nav-overlay" aria-live="polite">
+		<div class="nav-overlay-inner">
+			<div class="nav-overlay-top">
+				<span class="nav-overlay-destination">{currentDestinationName}</span>
+			</div>
+			<div class="nav-overlay-instruction">
+				<span class="nav-instr-icon">{getInstructionIcon(nextInstruction)}</span>
+				<span>{nextInstruction || 'Proceed to destination'}</span>
+			</div>
+			<div class="nav-overlay-stats">
+				<div class="nav-overlay-stat">
+					<span class="nav-overlay-stat-value">{distanceRemaining != null ? `${distanceRemaining}` : '--'}</span>
+					<span class="nav-overlay-stat-label">m</span>
+				</div>
+				<div class="nav-overlay-divider"></div>
+				<div class="nav-overlay-stat">
+					<span class="nav-overlay-stat-value">{etaMinutes != null ? `${etaMinutes}` : '--'}</span>
+					<span class="nav-overlay-stat-label">min</span>
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}
 
 <style>
-	#map {
-		width: 100vw;
-		height: 100vh;
+	.map-shell {
+		position: relative;
+		width: 100%;
+		height: 100%;
 	}
 
-	/* Floating Recenter Button (G-Maps Style) */
+	#map {
+		width: 100%;
+		height: 100%;
+	}
+
 	.recenter-btn {
 		position: absolute;
-		bottom: 45px; /* Positioned above the Mapbox info icon */
-		right: 10px; /* Moved to the right corner */
+		bottom: 45px;
+		right: 10px;
 		width: 52px;
 		height: 52px;
 		background: rgba(255, 255, 255, 0.9);
@@ -853,19 +1648,18 @@ layers.forEach((layer) => {
 
 	@media (max-width: 768px) {
 		.recenter-btn {
-			bottom: 16px; /* Perfect vertical center alignment with bottom controls row */
+			bottom: 16px;
 			right: 16px;
-			width: 40px; /* Reduced by ~20% for mobile scaling */
+			width: 40px;
 			height: 40px;
-			box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12); /* Clean, subtle shadow */
+			box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12);
 		}
 
 		.recenter-btn .icon {
-			font-size: 20px; /* Scaled down icon size */
+			font-size: 20px;
 		}
 	}
 
-	/* Desktop adjustment for recenter - keep it in the corner */
 	@media (min-width: 769px) {
 		.recenter-btn {
 			bottom: 45px;
@@ -873,43 +1667,350 @@ layers.forEach((layer) => {
 		}
 	}
 
-	/* Custom Marker Styling */
+	.exit-indoor-btn {
+		position: absolute;
+		top: 10px;
+		left: 10px;
+		z-index: 1000;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 8px 14px;
+		border: 1px solid rgba(255, 255, 255, 0.3);
+		border-radius: 12px;
+		background: rgba(15, 23, 42, 0.85);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		color: white;
+		font-size: 12px;
+		font-weight: 700;
+		cursor: pointer;
+		transition: all 0.2s ease;
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+	}
+
+	.exit-indoor-btn:hover {
+		background: rgba(239, 68, 68, 0.85);
+		border-color: rgba(239, 68, 68, 0.5);
+	}
+
+	.exit-indoor-icon {
+		font-size: 12px;
+		font-weight: 800;
+	}
+
+	.exit-indoor-text {
+		font-size: 11px;
+		text-transform: uppercase;
+		letter-spacing: 0.3px;
+	}
+
+	.nav-overlay {
+		position: absolute;
+		top: 16px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 1000;
+		pointer-events: none;
+		max-width: 90vw;
+	}
+
+	.nav-overlay-inner {
+		background: rgba(15, 23, 42, 0.92);
+		backdrop-filter: blur(20px);
+		-webkit-backdrop-filter: blur(20px);
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 16px;
+		padding: 12px 20px 14px;
+		min-width: 240px;
+		text-align: center;
+		box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+	}
+
+	.nav-overlay-top {
+		margin-bottom: 8px;
+	}
+
+	.nav-overlay-destination {
+		color: rgba(255, 255, 255, 0.5);
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.5px;
+		text-transform: uppercase;
+	}
+
+	.nav-overlay-instruction {
+		color: #ffffff;
+		font-size: 20px;
+		font-weight: 800;
+		letter-spacing: -0.2px;
+		margin-bottom: 10px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+	}
+
+	.nav-instr-icon {
+		font-size: 22px;
+	}
+
+	.nav-overlay-stats {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0;
+		background: rgba(255, 255, 255, 0.06);
+		border-radius: 10px;
+		padding: 6px 4px;
+	}
+
+	.nav-overlay-stat {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		padding: 2px 8px;
+	}
+
+	.nav-overlay-divider {
+		width: 1px;
+		height: 24px;
+		background: rgba(255, 255, 255, 0.1);
+	}
+
+	.nav-overlay-stat-value {
+		color: #22c55e;
+		font-size: 18px;
+		font-weight: 800;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.nav-overlay-stat-label {
+		color: rgba(255, 255, 255, 0.5);
+		font-size: 11px;
+		font-weight: 600;
+	}
+
+	@media (max-width: 768px) {
+		.nav-overlay {
+			display: none !important;
+		}
+
+		.nav-overlay-inner {
+			padding: 10px 14px 12px;
+			min-width: 200px;
+		}
+
+		.nav-overlay-instruction {
+			font-size: 17px;
+		}
+
+		.nav-overlay-stat-value {
+			font-size: 15px;
+		}
+	}
+
+	:global(.user-marker-wrap) {
+		position: relative;
+		width: 24px;
+		height: 24px;
+		pointer-events: auto;
+	}
+
+	:global(.user-marker-wrap.navigating) {
+		width: 32px;
+		height: 32px;
+	}
+
+	:global(.user-marker-wrap.navigating .user-heading-cone) {
+		display: none !important;
+	}
+
+	:global(.user-marker-wrap.navigating .user-marker-glow) {
+		width: 24px;
+		height: 28px;
+		background-color: #3b82f6;
+		border: 2px solid white;
+		border-radius: 0;
+		box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+		clip-path: polygon(50% 0%, 0% 100%, 50% 75%, 100% 100%);
+		animation: none;
+		transition: transform 150ms cubic-bezier(0.25, 0.8, 0.25, 1);
+	}
+
+	:global(.user-heading-cone) {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 90px;
+		height: 90px;
+		background: conic-gradient(
+			from -25deg at 50% 100%,
+			rgba(59, 130, 246, 0) 0deg,
+			rgba(59, 130, 246, 0.55) 25deg,
+			rgba(59, 130, 246, 0) 50deg,
+			rgba(59, 130, 246, 0) 360deg
+		);
+		transform: translate(-50%, -100%) rotate(0deg);
+		transform-origin: 50% 100%;
+		filter: blur(1px);
+		pointer-events: none;
+		transition: transform 220ms cubic-bezier(0.25, 0.8, 0.25, 1);
+	}
+
 	:global(.user-marker-glow) {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
 		width: 20px;
 		height: 20px;
-		background-color: #00aaff;
+		background-color: #3b82f6;
 		border-radius: 50%;
 		border: 3px solid white;
-		box-shadow: 0 0 0 rgba(0, 170, 255, 0.4);
+		box-shadow: 0 0 0 rgba(59, 130, 246, 0.4);
 		animation: pulse 2s infinite;
 	}
 
 	@keyframes pulse {
 		0% {
-			box-shadow: 0 0 0 0 rgba(0, 170, 255, 0.7);
+			box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7);
 		}
 		70% {
-			box-shadow: 0 0 0 15px rgba(0, 170, 255, 0);
+			box-shadow: 0 0 0 10px rgba(59, 130, 246, 0);
 		}
 		100% {
-			box-shadow: 0 0 0 0 rgba(0, 170, 255, 0);
+			box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
 		}
 	}
 
-	/* Popup Button Styling */
 	:global(.popup-btn) {
 		margin-top: 5px;
-		background: #00aaff;
+		background: #22c55e;
 		color: white;
 		border: none;
-		padding: 5px 10px;
-		border-radius: 4px;
+		padding: 8px 14px;
+		border-radius: 8px;
 		cursor: pointer;
 		width: 100%;
+		font-weight: 600;
+		font-size: 13px;
 	}
 
-	/* Hide the "Use Ctrl + scroll to zoom" message */
-	:global(.mapboxgl-ctrl-message) {
-		display: none !important;
+	:global(.popup-content) {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	:global(.popup-content b) {
+		font-size: 15px;
+		color: #1a1a2e;
+	}
+
+	:global(.event-banner-marker) {
+		pointer-events: auto;
+		cursor: pointer;
+		z-index: 100;
+		transition: transform 0.2s ease;
+	}
+
+	:global(.event-banner-marker:hover) {
+		transform: scale(1.1);
+		z-index: 200;
+	}
+
+	:global(.event-banner) {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		background: linear-gradient(135deg, #7c3aed, #6366f1);
+		color: white;
+		padding: 6px 12px 6px 8px;
+		border-radius: 20px;
+		font-size: 12px;
+		font-weight: 700;
+		white-space: nowrap;
+		box-shadow: 0 4px 16px rgba(124, 58, 237, 0.45), 0 0 0 2px rgba(255,255,255,0.15);
+		backdrop-filter: blur(4px);
+		letter-spacing: 0.2px;
+		position: relative;
+	}
+
+	:global(.event-banner-dot) {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: #fbbf24;
+		animation: bannerPulse 1.5s ease-in-out infinite;
+		flex-shrink: 0;
+	}
+
+	:global(.event-banner-icon) {
+		font-size: 14px;
+		flex-shrink: 0;
+	}
+
+	:global(.event-banner-title) {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		max-width: 120px;
+	}
+
+	/* Poster-style banner with image */
+	:global(.event-poster-banner) {
+		position: relative;
+		width: 80px;
+		height: 80px;
+		border-radius: 14px;
+		overflow: hidden;
+		box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25), 0 0 0 2px rgba(255,255,255,0.2);
+		transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+	}
+
+	:global(.event-poster-banner:hover) {
+		transform: scale(1.15);
+		box-shadow: 0 10px 35px rgba(0, 0, 0, 0.35), 0 0 0 3px rgba(255,255,255,0.3);
+	}
+
+	:global(.event-poster-img) {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
+	}
+
+	:global(.event-poster-overlay) {
+		position: absolute;
+		bottom: 0;
+		left: 0;
+		right: 0;
+		padding: 4px 6px;
+		background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	:global(.event-poster-icon) {
+		font-size: 10px;
+		flex-shrink: 0;
+	}
+
+	:global(.event-poster-title) {
+		font-size: 8px;
+		font-weight: 700;
+		color: white;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		line-height: 1.2;
+	}
+
+	@keyframes bannerPulse {
+		0%, 100% { opacity: 1; transform: scale(1); }
+		50% { opacity: 0.5; transform: scale(0.8); }
 	}
 </style>

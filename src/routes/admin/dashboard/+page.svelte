@@ -24,26 +24,66 @@
 		isActive: true
 	};
 
-	// Predefined campus locations from GeoJSON
-	const PREDEFINED_LOCATIONS = [
-		{ name: 'Amphitheatre 1', coords: [77.43805, 12.8617] },
-		{ name: 'Amphitheatre 2', coords: [77.438, 12.8613] },
-		{ name: 'Basketball 1', coords: [77.43716007569962, 12.86190057440364] },
-		{ name: 'Basketball 2', coords: [77.43695467133065, 12.86180364615626] },
-		{ name: 'Block 4', coords: [77.43917124814757, 12.86282069368337] },
-		{ name: 'Chapel', coords: [77.4375183520711, 12.86039677223134] },
-		{ name: 'Devadan Block', coords: [77.43917635330726, 12.86050490639038] },
-		{ name: 'Devadan Football Ground', coords: [77.4409394715666, 12.85778588073384] },
-		{ name: 'First block', coords: [77.4377560072327, 12.8631246191905] },
-		{ name: 'Football and track Playground', coords: [77.43589525456464, 12.86121660231805] },
-		{ name: 'Juice World', coords: [77.43953870753039, 12.86217888684644] },
-		{ name: 'Long Jump', coords: [77.4358231768903, 12.86176763426339] },
-		{ name: 'MBA Canteen', coords: [77.43773020834865, 12.86279278717707] },
-		{ name: 'North Canteen', coords: [77.43887844453603, 12.85943205775281] },
-		{ name: 'Open Auditorium', coords: [77.43856113753331, 12.86317436327717] },
-		{ name: 'PU College', coords: [77.43743749523748, 12.8599352216635] },
-		{ name: 'Tennis Court', coords: [77.43679823483333, 12.86118951507979] }
-	];
+	// Predefined campus locations loaded dynamically
+	let predefinedLocations = [];
+
+	async function loadCampusLocations() {
+		try {
+			const res = await fetch('/map_main.geojson');
+			if (res.ok) {
+				const data = await res.json();
+				const list = data.features
+					.filter((f) => f.properties && f.properties.name)
+					.map((f) => {
+						let coords = null;
+						const dest = f.properties.destination;
+						if (dest) {
+							try {
+								const parsedDest = typeof dest === 'string' ? JSON.parse(dest) : dest;
+								if (Array.isArray(parsedDest) && parsedDest.length >= 2) {
+									coords = [Number(parsedDest[0]), Number(parsedDest[1])];
+								}
+							} catch (err) {}
+						}
+						if (!coords && f.geometry) {
+							if (f.geometry.type === 'Point') {
+								coords = f.geometry.coordinates;
+							} else if (f.geometry.type === 'Polygon') {
+								coords = f.geometry.coordinates[0][0].slice(0, 2);
+							}
+						}
+						return {
+							name: f.properties.name.trim(),
+							coords: coords
+						};
+					})
+					.filter((item) => item.coords !== null)
+					.filter((v, i, a) => a.findIndex(t => t.name.toLowerCase() === v.name.toLowerCase()) === i)
+					.sort((a, b) => a.name.localeCompare(b.name));
+				
+				predefinedLocations = list;
+				filteredLocations = list;
+			}
+		} catch (err) {
+			console.error('Error loading locations in dashboard:', err);
+		}
+	}
+
+	let locationSearchQuery = '';
+	let showDropdown = false;
+	let filteredLocations = [];
+
+	function filterLocations() {
+		showDropdown = true;
+		if (!locationSearchQuery) {
+			filteredLocations = predefinedLocations;
+		} else {
+			const query = locationSearchQuery.toLowerCase();
+			filteredLocations = predefinedLocations.filter(loc => 
+				loc.name.toLowerCase().includes(query)
+			);
+		}
+	}
 
 	// Form fields for events
 	let formData = {
@@ -52,10 +92,12 @@
 		date: '',
 		time: '',
 		locationName: '',
-		coordinates: []
+		coordinates: [],
+		poster: ''
 	};
 
 	onMount(async () => {
+		await loadCampusLocations();
 		await loadEvents();
 		if (currentUser.role === 'admin') {
 			await loadUsers();
@@ -111,8 +153,10 @@
 			date: event.date || '',
 			time: event.time || '',
 			locationName: event.location?.name || '',
-			coordinates: event.location?.coordinates || []
+			coordinates: event.location?.coordinates || [],
+			poster: event.poster || ''
 		};
+		locationSearchQuery = event.location?.name || '';
 		editingEvent = event;
 		showAddForm = true;
 	}
@@ -124,8 +168,10 @@
 			date: '',
 			time: '',
 			locationName: '',
-			coordinates: []
+			coordinates: [],
+			poster: ''
 		};
+		locationSearchQuery = '';
 		useCustomLocation = false;
 		showAddForm = false;
 		editingEvent = null;
@@ -146,7 +192,8 @@
 					formData.coordinates.length === 2
 						? formData.coordinates
 						: parseCoordinates(formData.coordinates)
-			}
+			},
+			poster: formData.poster || undefined
 		};
 
 		try {
@@ -296,7 +343,9 @@
 	function selectLocation(location) {
 		formData.locationName = location.name;
 		formData.coordinates = location.coords;
+		locationSearchQuery = location.name;
 		useCustomLocation = false;
+		showDropdown = false;
 	}
 </script>
 
@@ -388,66 +437,95 @@
 
 							<div class="form-row">
 								<div class="form-group full-width">
-									<label>Location *</label>
-									<div class="location-selector">
-										<div class="location-buttons">
-											{#each PREDEFINED_LOCATIONS as location}
-												<button
-													type="button"
-													class="location-btn"
-													class:active={formData.locationName === location.name && !useCustomLocation}
-													on:click={() => selectLocation(location)}
-												>
-													📍 {location.name}
-												</button>
-											{/each}
-											<button
-												type="button"
-												class="location-btn custom-btn"
-												class:active={useCustomLocation}
-												on:click={() => {
-													useCustomLocation = true;
-													formData.locationName = '';
-													formData.coordinates = [];
-												}}
-											>
-												➕ Custom Location
-											</button>
-										</div>
-
-										{#if useCustomLocation}
-											<div class="custom-location-inputs">
-												<div class="form-group">
-													<label for="customLocationName">Custom Location Name *</label>
-													<input
-														id="customLocationName"
-														type="text"
-														bind:value={formData.locationName}
-														placeholder="e.g., Special Event Hall"
-														required={useCustomLocation}
-													/>
-												</div>
-												<div class="form-group">
-													<label for="customCoordinates">Coordinates (longitude, latitude) *</label>
-													<input
-														id="customCoordinates"
-														type="text"
-														value={coordsToString(formData.coordinates)}
-														on:input={(e) => (formData.coordinates = e.target.value)}
-														placeholder="e.g., 77.43716, 12.86190"
-														required={useCustomLocation}
-													/>
-													<small>Find coordinates by clicking on the map</small>
-												</div>
-											</div>
-										{/if}
-
-										{#if formData.locationName && !useCustomLocation}
-											<div class="selected-location">
-												✅ Selected: <strong>{formData.locationName}</strong>
-											</div>
+									<label for="locationSearch">Location *</label>
+									<div class="autocomplete-container">
+										<input
+											id="locationSearch"
+											type="text"
+											bind:value={locationSearchQuery}
+											placeholder="Search location (e.g. Block 1, Chapel...)"
+											on:focus={() => showDropdown = true}
+											on:blur={() => setTimeout(() => showDropdown = false, 200)}
+											on:input={filterLocations}
+											required={!useCustomLocation}
+											disabled={useCustomLocation}
+										/>
+										
+										{#if showDropdown && filteredLocations.length > 0 && !useCustomLocation}
+											<ul class="autocomplete-dropdown">
+												{#each filteredLocations as location}
+													<li on:click={() => selectLocation(location)}>
+														📍 {location.name}
+													</li>
+												{/each}
+											</ul>
 										{/if}
 									</div>
+
+									<div style="margin-top: 10px;">
+										<label style="display: flex; align-items: center; gap: 8px; font-weight: normal; cursor: pointer; font-size: 13px; color: #4a5568;">
+											<input
+												type="checkbox"
+												bind:checked={useCustomLocation}
+												on:change={() => {
+													if (useCustomLocation) {
+														formData.locationName = '';
+														formData.coordinates = [];
+														locationSearchQuery = '';
+													} else {
+														formData.locationName = '';
+														formData.coordinates = [];
+													}
+												}}
+											/>
+											Use Custom Coordinates
+										</label>
+									</div>
+
+									{#if useCustomLocation}
+										<div class="custom-location-inputs" style="margin-top: 10px;">
+											<div class="form-group">
+												<label for="customLocationName">Custom Location Name *</label>
+												<input
+													id="customLocationName"
+													type="text"
+													bind:value={formData.locationName}
+													placeholder="e.g., Special Event Hall"
+													required={useCustomLocation}
+												/>
+											</div>
+											<div class="form-group" style="margin-top: 10px;">
+												<label for="customCoordinates">Coordinates (longitude, latitude) *</label>
+												<input
+													id="customCoordinates"
+													type="text"
+													value={coordsToString(formData.coordinates)}
+													on:input={(e) => (formData.coordinates = e.target.value)}
+													placeholder="e.g., 77.43716, 12.86190"
+													required={useCustomLocation}
+												/>
+											</div>
+										</div>
+									{/if}
+
+									{#if formData.locationName && !useCustomLocation}
+										<div class="selected-location" style="margin-top: 10px; color: #38a169; font-weight: 600;">
+											✅ Selected: <strong>{formData.locationName}</strong>
+										</div>
+									{/if}
+								</div>
+							</div>
+
+							<div class="form-row">
+								<div class="form-group full-width">
+									<label for="poster">Poster Image URL (optional)</label>
+									<input
+										id="poster"
+										type="text"
+										bind:value={formData.poster}
+										placeholder="https://example.com/poster.jpg"
+									/>
+									<small>Leave empty to auto-generate a poster from event details</small>
 								</div>
 							</div>
 
@@ -950,5 +1028,41 @@
 		padding: 48px;
 		color: #718096;
 		font-weight: 500;
+	}
+
+	.autocomplete-container {
+		position: relative;
+		width: 100%;
+	}
+
+	.autocomplete-dropdown {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		right: 0;
+		background: white;
+		border: 1px solid #cbd5e0;
+		border-radius: 4px;
+		max-height: 200px;
+		overflow-y: auto;
+		z-index: 1000;
+		padding: 0;
+		margin: 4px 0 0 0;
+		list-style: none;
+		box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+	}
+
+	.autocomplete-dropdown li {
+		padding: 8px 12px;
+		cursor: pointer;
+		font-size: 14px;
+		color: #2d3748;
+		transition: background-color 0.15s ease;
+		text-align: left;
+	}
+
+	.autocomplete-dropdown li:hover {
+		background-color: #ebf8ff;
+		color: #2b6cb0;
 	}
 </style>
