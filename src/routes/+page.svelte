@@ -131,6 +131,7 @@
 	};
 
 	let showWhatsNew = false;
+	let useClassicMode = typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
 
 	function openWhatsNew() {
 		showWhatsNew = true;
@@ -140,6 +141,13 @@
 		showWhatsNew = false;
 		if (typeof window !== 'undefined') {
 			localStorage.setItem('cn_version_seen', '1.2.0');
+		}
+	}
+
+	function handleClassicModeToggle() {
+		if (typeof window !== 'undefined') {
+			localStorage.setItem('cn_classic_mode', useClassicMode ? 'true' : 'false');
+			window.location.reload();
 		}
 	}
 
@@ -502,6 +510,14 @@
 					</div>
 				</div>
 				
+				<div class="legacy-toggle-container">
+					<span class="legacy-toggle-label">Use Production Mode (Classic Style)</span>
+					<label class="switch-toggle">
+						<input type="checkbox" bind:checked={useClassicMode} on:change={handleClassicModeToggle}>
+						<span class="slider-round"></span>
+					</label>
+				</div>
+				
 				<button class="whats-new-cta" on:click={closeWhatsNew}>Let's Go!</button>
 			</div>
 		</div>
@@ -854,6 +870,68 @@
 
 	.whats-new-cta:active {
 		transform: scale(0.98);
+	}
+
+	.legacy-toggle-container {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-radius: 12px;
+		padding: 12px 16px;
+		margin-bottom: 20px;
+	}
+
+	.legacy-toggle-label {
+		font-size: 13px;
+		font-weight: 700;
+		color: #334155;
+	}
+
+	.switch-toggle {
+		position: relative;
+		display: inline-block;
+		width: 44px;
+		height: 24px;
+	}
+
+	.switch-toggle input {
+		opacity: 0;
+		width: 0;
+		height: 0;
+	}
+
+	.slider-round {
+		position: absolute;
+		cursor: pointer;
+		top: 0;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		background-color: #cbd5e1;
+		transition: .2s;
+		border-radius: 24px;
+	}
+
+	.slider-round:before {
+		position: absolute;
+		content: "";
+		height: 18px;
+		width: 18px;
+		left: 3px;
+		bottom: 3px;
+		background-color: white;
+		transition: .2s;
+		border-radius: 50%;
+	}
+
+	.switch-toggle input:checked + .slider-round {
+		background-color: #2563eb;
+	}
+
+	.switch-toggle input:checked + .slider-round:before {
+		transform: translateX(20px);
 	}
 
 	@media (max-width: 768px) {

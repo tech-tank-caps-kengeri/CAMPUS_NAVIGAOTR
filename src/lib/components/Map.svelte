@@ -93,8 +93,9 @@
 	export let distanceRemaining = null;
 	export let etaMinutes = null;
 	export let nextInstruction = '';
-	export let gpsAccuracy = null;
 	export let showNavOverlay = false;
+
+	const useClassicMode = typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
 
 	let currentHeading = 0;
 	let hasRealHeading = false;
@@ -113,7 +114,7 @@
 	$: if (map && map.getStyle && map.getStyle()) {
 		try {
 			if (map.getLayer('campus-buildings')) {
-				map.setLayoutProperty('campus-buildings', 'visibility', isNavigating ? 'none' : 'visible');
+				map.setLayoutProperty('campus-buildings', 'visibility', (isNavigating && !useClassicMode) ? 'none' : 'visible');
 			}
 		} catch (e) {
 			// Ignore if style layer is not loaded yet
@@ -123,7 +124,7 @@
 	$: if (userMarker) {
 		const el = userMarker.getElement();
 		if (el) {
-			if (isNavigating) {
+			if (isNavigating && !useClassicMode) {
 				el.classList.add('navigating');
 			} else {
 				el.classList.remove('navigating');
@@ -335,6 +336,10 @@
 			maxBounds: MAP_BOUNDS,
 			transformRequest: (url) => {
 				if (url.startsWith('https://api.olamaps.io')) {
+					if (useClassicMode) {
+						const separator = url.includes('?') ? '&' : '?';
+						return { url: `${url}${separator}api_key=${apiKey}` };
+					}
 					const cleanUrl = url.replace(/[?&]api_key=[^&]+/, '');
 					const origin = typeof self !== 'undefined' && self.location ? self.location.origin : (typeof window !== 'undefined' ? window.location.origin : '');
 					const absoluteUrl = new URL(`/api/ola-proxy?url=${encodeURIComponent(cleanUrl)}`, origin).toString();
@@ -1113,7 +1118,7 @@
 			},
 			render(gl, matrix) {
 				if (!threeRenderer || !threeScene || !threeCamera) return;
-				if (isNavigating) return; // Hide 3D models when navigating!
+				if (isNavigating && !useClassicMode) return; // Hide 3D models when navigating!
 				threeCamera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
 				threeRenderer.resetState();
 				threeRenderer.render(threeScene, threeCamera);
@@ -1361,15 +1366,27 @@
 				return;
 			}
 
-			const url = `${DIRECTIONS_ENDPOINT}?origin=${start[1]},${start[0]}&destination=${targetEnd[1]},${targetEnd[0]}&mode=walking&steps=true&overview=full&alternatives=false`;
-			const proxyUrl = `/api/ola-proxy?url=${encodeURIComponent(url)}`;
-			const res = await fetch(proxyUrl, {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				body: '{}'
-			});
+			let res;
+			if (useClassicMode) {
+				const url = `${DIRECTIONS_ENDPOINT}?origin=${start[1]},${start[0]}&destination=${targetEnd[1]},${targetEnd[0]}&mode=walking&steps=true&overview=full&alternatives=false&api_key=${CONFIG.OLA_MAPS_API_KEY}`;
+				res = await fetch(url, {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json'
+					},
+					body: '{}'
+				});
+			} else {
+				const url = `${DIRECTIONS_ENDPOINT}?origin=${start[1]},${start[0]}&destination=${targetEnd[1]},${targetEnd[0]}&mode=walking&steps=true&overview=full&alternatives=false`;
+				const proxyUrl = `/api/ola-proxy?url=${encodeURIComponent(url)}`;
+				res = await fetch(proxyUrl, {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json'
+					},
+					body: '{}'
+				});
+			}
 			const data = await res.json();
 
 			if (!data.routes || !data.routes.length) {
