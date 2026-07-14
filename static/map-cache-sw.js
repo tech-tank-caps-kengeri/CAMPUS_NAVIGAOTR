@@ -1,8 +1,8 @@
-const MAPBOX_CACHE = 'caps-mapbox-cache-v1';
+const OLA_CACHE = 'caps-ola-cache-v1';
 const STATIC_CACHE = 'caps-static-cache-v2';
-const MAX_MAPBOX_CACHE_ITEMS = 450;
+const MAX_OLA_CACHE_ITEMS = 450;
 
-const MAPBOX_HOSTS = new Set(['api.mapbox.com', 'a.tiles.mapbox.com', 'b.tiles.mapbox.com']);
+const OLA_HOSTS = new Set(['api.olamaps.io', 'tiles.olamaps.io']);
 const CACHEABLE_EXTENSIONS = [
 	'.webp',
 	'.png',
@@ -25,7 +25,7 @@ self.addEventListener('activate', (event) => {
 			caches.keys().then((keys) =>
 				Promise.all(
 					keys
-						.filter((key) => ![MAPBOX_CACHE, STATIC_CACHE].includes(key))
+						.filter((key) => ![OLA_CACHE, STATIC_CACHE].includes(key))
 						.map((key) => caches.delete(key))
 				)
 			)
@@ -43,20 +43,19 @@ self.addEventListener('fetch', (event) => {
 		return;
 	}
 
-	if (!isCacheableMapboxRequest(url)) return;
+	if (!isCacheableOlaRequest(url)) return;
 
-	event.respondWith(cacheFirst(event.request, MAPBOX_CACHE, normalizedMapboxRequest(url)));
+	event.respondWith(cacheFirst(event.request, OLA_CACHE, normalizedOlaRequest(url)));
 });
 
-function isCacheableMapboxRequest(url) {
-	if (!MAPBOX_HOSTS.has(url.hostname)) return false;
+function isCacheableOlaRequest(url) {
+	if (!OLA_HOSTS.has(url.hostname)) return false;
 	return CACHEABLE_EXTENSIONS.some((extension) => url.pathname.includes(extension));
 }
 
-function normalizedMapboxRequest(url) {
+function normalizedOlaRequest(url) {
 	const normalized = new URL(url.href);
-	normalized.searchParams.delete('access_token');
-	normalized.searchParams.delete('sku');
+	normalized.searchParams.delete('api_key');
 	normalized.searchParams.sort();
 	return new Request(normalized.href, { method: 'GET' });
 }
@@ -69,7 +68,7 @@ async function cacheFirst(networkRequest, cacheName, cacheRequest) {
 	const response = await fetch(networkRequest);
 	if (response && response.ok) {
 		await cache.put(cacheRequest, response.clone());
-		trimCache(cache, MAX_MAPBOX_CACHE_ITEMS);
+		trimCache(cache, MAX_OLA_CACHE_ITEMS);
 	}
 
 	return response;

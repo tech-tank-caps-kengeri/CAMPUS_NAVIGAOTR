@@ -21,83 +21,129 @@
 	let arrivalInfo = null;
 	let sidebarMinimized = false;
 	let sidebarHovered = false;
+	let showNavOverlay = false;
 
-	// Whitelist of blocks allowed to show the popup
+	// Live walk telemetry (bound from Map.svelte, rendered by the trip sheet)
+	let distanceRemaining = null;
+	let etaMinutes = null;
+	let nextInstruction = '';
+	let gpsAccuracy = null;
+
 	const allowedBlocks = [
-		'Block 1',
-		'Block 2',
-		'Block 3',
-		'Block 4',
-		'Devadan Block',
-		'Block 5',
-		'Block 6',
-		'Architecture Block',
-		'Devdan Block',
-		'KNS / Bandstand',
-		'CCD'
+		'Block 1', 'Block 2', 'Block 3', 'Block 4', 'Block 5', 'Block 6',
+		'Devadan Block', 'Devdan Block', 'Architecture Block',
+		'PU College', 'KNS / Bandstand', 'CCD',
+		'Amphitheatre 1', 'Amphitheatre 2',
+		'Football Ground', 'Basketball 1', 'Basketball 2',
+		'Tennis Court', 'Long Jump', 'Chapel', 'Open Auditorium',
+		'North Canteen', 'MBA Canteen',
+		'Pond 1', 'Pond 2', 'Pond 3', 'Pond 4', 'Pond 5',
+		'Pond 6', 'Pond 7', 'Pond 8',
+		'Laundry', 'Juice World'
 	];
 
-	// Dummy data for blocks
 	const SubVenues = {
 		'Block 1': [
-			'Auditorium',
-			'Library',
-			'Accounts Office',
-			'Conference rooms'
-			//'Chemistry Lab'
+			'Auditorium', 'Library', 'Accounts Office', 'Conference Rooms',
+			'Chemistry Lab', 'Staff Room', 'Principal Office', 'Admin Block'
 		],
 		'Block 2': [
-			'Seminar Hall',
-			'Seminar Hall',
-			'IT Services',
-			//"Dean's Office",
-			//'Faculty Cabins',
-			'SWO Office'
-			//'Electronics Lab'
+			'Seminar Hall', 'IT Services', 'SWO Office',
+			"Dean's Office", 'Faculty Cabins', 'Electronics Lab',
+			'Computer Science Dept', 'Mathematics Dept'
 		],
 		'Block 3': [
-			'Auditorium',
-			'Health Center',
-			'CAPS Office',
-			//'Electric Lab',
-			//'Placement Office',
-			'GD Room',
-			'Sports Department',
-			'Music Room',
-			'Amogha Hall'
+			'Auditorium', 'Health Center', 'CAPS Office', 'Electric Lab',
+			'Placement Office', 'GD Room', 'Sports Department',
+			'Music Room', 'Amogha Hall', 'Physics Dept'
 		],
 		'Block 4': [
-			'Library',
-			'South Canteen',
-			"Nandhi's",
-			'Lake View',
-			'Stationery Shop',
-			'Gym',
-			'Dance Studio',
-			'Sports Room',
-			"Mingo's",
-			'stationary shop',
-			'Girls Hostel',
-			'ATM'
+			'Library', 'South Canteen', "Nandhi's", 'Lake View',
+			'Stationery Shop', 'Gym', 'Dance Studio', 'Sports Room',
+			"Mingo's", 'Girls Hostel', 'ATM', 'Commerce Dept',
+			'Management Dept'
 		],
 		'Block 5': [
-			//'Incubation Cell',
-			//'LG Labs',
-			'Centre of Excellence',
-			'Happiness Hub',
-			'Examination Office',
-			'Seminar Hall'
+			'Incubation Cell', 'LG Labs', 'Centre of Excellence',
+			'Happiness Hub', 'Examination Office', 'Seminar Hall',
+			'Research Centre', 'Biotechnology Lab'
 		],
-		'Block 6': ['Physics Lab', 'Mech Labs', 'Civil Lab', 'Engineering Labs'],
-		'Architecture Block': ['Design Studio', 'Model Making Room', 'Crystal Block', 'Seminar Hall'],
-		'Devdan Block': ['Auditorium'],
-		'KNS / Bandstand': ['KNS Bakes & Treats', 'Bandstand Seating'],
-		CCD: ['Coffee & Beverages'],
-		'Amphitheatre 1': ['Amphitheatre 1']
+		'Block 6': [
+			'Physics Lab', 'Mech Labs', 'Civil Lab', 'Engineering Labs',
+			'Robotics Lab', '3D Printing Lab', 'Project Lab'
+		],
+		'Architecture Block': [
+			'Design Studio', 'Model Making Room', 'Crystal Block',
+			'Seminar Hall', 'Architecture Library', 'Exhibition Hall'
+		],
+		'Devdan Block': ['Auditorium', 'Green Room', 'Backstage Area'],
+		'PU College': [
+			'PU Admin', 'PU Library', 'Science Lab', 'Computer Lab',
+			'PU Auditorium', 'Staff Room'
+		],
+		'KNS / Bandstand': ['KNS Bakes & Treats', 'Bandstand Seating', 'Food Court'],
+		CCD: ['Coffee & Beverages', 'Indoor Seating', 'Outdoor Terrace'],
+		'Amphitheatre 1': ['Amphitheatre 1', 'Stage Area', 'Seating Gallery'],
+		'Amphitheatre 2': ['Amphitheatre 2', 'Open Stage'],
+		'Football Ground': ['Football Field', 'Gallery Seating', 'Score Board'],
+		'Basketball 1': ['Basketball Court 1', 'Spectator Area'],
+		'Basketball 2': ['Basketball Court 2', 'Spectator Area'],
+		'Tennis Court': ['Tennis Court', 'Player Seating'],
+		'Long Jump': ['Long Jump Pit', 'Runway Track'],
+		'Chapel': ['Main Chapel', 'Prayer Hall', 'Meditation Room'],
+		'Open Auditorium': ['Open Stage', 'Seating Arena', 'Backstage'],
+		'North Canteen': ['North Canteen', 'Food Counter', 'Seating Area'],
+		'MBA Canteen': ['MBA Canteen', 'Quick Bites', 'Indoor Seating'],
+		'Pond 1': ['Pond 1 Viewing Deck'],
+		'Pond 2': ['Pond 2 Walking Path'],
+		'Pond 3': ['Pond 3 Garden Area'],
+		'Pond 4': ['Pond 4 Sitting Area'],
+		'Pond 5': ['Pond 5 Fountain View'],
+		'Pond 6': ['Pond 6 Relaxation Zone'],
+		'Pond 7': ['Pond 7 Bench Area'],
+		'Pond 8': ['Pond 8 Lotus Garden'],
+		'Laundry': ['Laundry Service', 'Ironing Station'],
+		'Juice World': ['Juice Counter', 'Smoothie Bar', 'Seating']
 	};
 
+	const VenueEntrances = {
+		'Block 1': [77.4361, 12.8625],
+		'Auditorium': [77.4360, 12.8628],
+		'Library': [77.4363, 12.8626],
+		'Accounts Office': [77.4362, 12.8624],
+		'Block 3': [77.4388, 12.8622],
+		'Health Center': [77.4387, 12.8621],
+		'CAPS Office': [77.4387, 12.8623],
+		'Block 4': [77.4400, 12.8615],
+		'South Canteen': [77.4399, 12.8613],
+		"Gym": [77.4401, 12.8616],
+		'Block 5': [77.4385, 12.8623],
+		'Incubation Cell': [77.4384, 12.8622],
+		'Block 6': [77.4378, 12.8625],
+		'Engineering Labs': [77.4377, 12.8624],
+		'Open Auditorium': [77.4385, 12.8624],
+		'North Canteen': [77.4410, 12.8610],
+		'MBA Canteen': [77.4400, 12.8610],
+		'CCD': [77.4395, 12.8615],
+		'Football Ground': [77.4375, 12.8600],
+		'Architecture Block': [77.4405, 12.8618],
+		'Chapel': [77.4400, 12.8605]
+	};
+
+	let showWhatsNew = false;
+
+	function openWhatsNew() {
+		showWhatsNew = true;
+	}
+
+	function closeWhatsNew() {
+		showWhatsNew = false;
+		if (typeof window !== 'undefined') {
+			localStorage.setItem('cn_version_seen', '1.2.0');
+		}
+	}
+
 	function getSubVenues(blockName) {
-		// Return specific venues if defined
 		return SubVenues[blockName];
 	}
 
@@ -114,11 +160,13 @@
 		if (event.detail && event.detail.name) {
 			currentDestinationName = event.detail.name;
 		}
+		updateUrlParams({ destination: currentDestinationName });
 	}
 
 	function handleNavigationEnd() {
 		isNavigating = false;
 		currentDestinationName = '';
+		updateUrlParams({ destination: '' });
 	}
 
 	function handleArrival(e) {
@@ -131,6 +179,44 @@
 
 	function handleRecenter() {
 		if (mapComponent) mapComponent.handleRecenter();
+	}
+
+	function updateUrlParams(paramsObj) {
+		if (typeof window === 'undefined') return;
+		const url = new URL(window.location.href);
+		Object.entries(paramsObj).forEach(([key, val]) => {
+			if (val === null || val === undefined || val === '') {
+				url.searchParams.delete(key);
+			} else {
+				url.searchParams.set(key, val);
+			}
+		});
+		window.history.replaceState({}, '', url.toString());
+	}
+
+	function parseUrlParams() {
+		if (typeof window === 'undefined' || !searchableItems.length) return;
+		const params = new URLSearchParams(window.location.search);
+		const destName = params.get('destination');
+		const exploreBlock = params.get('explore');
+
+		if (exploreBlock) {
+			const item = searchableItems.find(
+				(i) => i.name.toLowerCase() === exploreBlock.toLowerCase() && i.type === 'building'
+			);
+			if (item) {
+				handleBlockSelection({ detail: { name: item.name } });
+			}
+		}
+
+		if (destName) {
+			const item = searchableItems.find(
+				(i) => i.name.toLowerCase() === destName.toLowerCase()
+			);
+			if (item && item.coordinates) {
+				handleNavigation(item.coordinates, item.name);
+			}
+		}
 	}
 
 	onMount(async () => {
@@ -194,6 +280,15 @@
 			});
 
 			searchableItems = [...geojsonItems, ...subVenueItems];
+			setTimeout(parseUrlParams, 300);
+			if (typeof window !== 'undefined') {
+				const versionSeen = localStorage.getItem('cn_version_seen');
+				if (versionSeen !== '1.2.0') {
+					setTimeout(() => {
+						showWhatsNew = true;
+					}, 1000);
+				}
+			}
 		} catch (err) {
 			console.error('Error loading geojson for search:', err);
 		}
@@ -244,17 +339,27 @@
 			currentSubVenues = getSubVenues(name);
 			highlightedVenue = ''; // Clear highlight on manual map click
 			showSubVenuePopup = true;
+			updateUrlParams({ explore: name });
 		} else {
 			showSubVenuePopup = false;
+			updateUrlParams({ explore: '' });
 		}
 	}
 
 	function closeSubVenuePopup() {
 		showSubVenuePopup = false;
 		highlightedVenue = ''; // Clear highlight
+		updateUrlParams({ explore: '' });
 	}
 
 	function handleSelectVenue(venueName) {
+		const entranceCoords = VenueEntrances[venueName];
+		if (entranceCoords) {
+			handleNavigation(entranceCoords, venueName);
+			highlightedVenue = venueName;
+			return;
+		}
+
 		const parentBlock = searchableItems.find(
 			(item) =>
 				item.name.toLowerCase() === selectedBlockName.toLowerCase() && item.type === 'building'
@@ -269,9 +374,12 @@
 
 	function handleSelectEvent(event) {
 		const { coordinates, venue, title } = event.detail;
-		if (mapComponent && coordinates) {
-			mapComponent.focusOnEvent(coordinates, venue, title);
-		}
+		if (!mapComponent || !coordinates) return;
+		// User clicked an event card in the sidebar — kick off walking navigation
+		// directly instead of just dropping a marker.
+		const displayName = venue || title || 'Event';
+		currentDestinationName = displayName;
+		mapComponent.navigateTo(coordinates, displayName);
 	}
 </script>
 
@@ -289,6 +397,15 @@
 		</div>
 	</header>
 
+	{#if !isNavigating && gpsAccuracy != null}
+		<div class="live-chip" aria-live="polite">
+			<span class="live-chip-dot" aria-hidden="true"></span>
+			<span class="live-chip-label">Live</span>
+			<span class="live-chip-sep" aria-hidden="true">·</span>
+			<span class="live-chip-acc">±{Math.round(gpsAccuracy)} m</span>
+		</div>
+	{/if}
+
 	<SearchBar
 		{sidebarMinimized}
 		{sidebarHovered}
@@ -302,6 +419,11 @@
 		bind:this={mapComponent}
 		bind:isNavigating
 		bind:isManualLocation
+		bind:distanceRemaining
+		bind:etaMinutes
+		bind:nextInstruction
+		bind:gpsAccuracy
+		bind:showNavOverlay
 		on:selectBuilding={handleBlockSelection}
 		on:navigationStart={handleNavigationStart}
 		on:navigationEnd={handleNavigationEnd}
@@ -310,6 +432,11 @@
 	<EventsSidebar
 		onNavigate={handleNavigation}
 		{isNavigating}
+		{distanceRemaining}
+		{etaMinutes}
+		{nextInstruction}
+		{gpsAccuracy}
+		onRecenter={handleRecenter}
 		destinationName={currentDestinationName}
 		bind:arrivalInfo
 		bind:isMinimized={sidebarMinimized}
@@ -324,7 +451,61 @@
 		{highlightedVenue}
 		onClose={closeSubVenuePopup}
 		on:selectVenue={(e) => handleSelectVenue(e.detail)}
+		on:exploreIndoors={(e) => {
+			const building = e.detail.building;
+			closeSubVenuePopup();
+			if (mapComponent && mapComponent.enterIndoorMode) {
+				mapComponent.enterIndoorMode(building);
+			}
+		}}
 	/>
+
+	<!-- Floating What's New Button -->
+	<button class="whats-new-trigger" on:click={openWhatsNew} title="What's New in this version">
+		🎁 <span class="whats-new-trigger-label">Updates</span>
+	</button>
+
+	<!-- What's New Announcement Modal -->
+	{#if showWhatsNew}
+		<div class="whats-new-backdrop" on:click={closeWhatsNew}>
+			<div class="whats-new-modal" on:click|stopPropagation>
+				<button class="whats-new-close" on:click={closeWhatsNew}>×</button>
+				<div class="whats-new-header">
+					<span class="whats-new-icon">✨</span>
+					<h2>What's New in v1.2</h2>
+					<span class="whats-new-tag">Latest Update</span>
+				</div>
+				
+				<div class="whats-new-body">
+					<div class="new-feature-item">
+						<div class="feature-bullet">🗺️</div>
+						<div class="feature-text">
+							<h4>Google Maps-Style Navigation</h4>
+							<p>Thick blue route lines covering the road width, location triangle chevrons, and automatic 2D maps perspective while walking.</p>
+						</div>
+					</div>
+
+					<div class="new-feature-item">
+						<div class="feature-bullet">⚡</div>
+						<div class="feature-text">
+							<h4>Offline Image Caching</h4>
+							<p>Event posters are pre-cached in local Cache Storage for instant offline loading and sidebar event list previews.</p>
+						</div>
+					</div>
+
+					<div class="new-feature-item">
+						<div class="feature-bullet">📦</div>
+						<div class="feature-text">
+							<h4>Event Banner Clustering</h4>
+							<p>Banners on the map are consolidated to show "Event + X more" to prevent cluttering when multiple events are in the same block.</p>
+						</div>
+					</div>
+				</div>
+				
+				<button class="whats-new-cta" on:click={closeWhatsNew}>Let's Go!</button>
+			</div>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -425,6 +606,269 @@
 
 		.brand-copy span {
 			font-size: 8px;
+		}
+	}
+
+	/* Live GPS chip — shows the map is tracking in realtime, hidden during nav
+	   because the trip sheet has its own Live indicator. */
+	.live-chip {
+		position: fixed;
+		top: 22px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 1250;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 7px 14px;
+		border-radius: 999px;
+		background: rgba(255, 255, 255, 0.9);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+		border: 1px solid rgba(0, 0, 0, 0.04);
+		color: #16a34a;
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 0.3px;
+		box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
+		pointer-events: none;
+	}
+
+	.live-chip-dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: #22c55e;
+		box-shadow: 0 0 0 rgba(34, 197, 94, 0.55);
+		animation: liveChipPulse 1.6s ease-out infinite;
+	}
+
+	.live-chip-sep,
+	.live-chip-acc {
+		color: #64748b;
+		font-weight: 600;
+	}
+
+	@keyframes liveChipPulse {
+		0%   { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+		70%  { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+		100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+	}
+
+	@media (max-width: 768px) {
+		.live-chip {
+			top: 56px; /* Below the brand bar (12 + ~34 + 10 gap) */
+			left: 12px;
+			right: auto;
+			transform: none;
+			padding: 5px 10px;
+			font-size: 10px;
+			gap: 6px;
+		}
+
+		.live-chip-dot {
+			width: 7px;
+			height: 7px;
+		}
+	}
+
+	/* Floating What's New Trigger Button */
+	.whats-new-trigger {
+		position: fixed;
+		top: 20px;
+		right: 20px;
+		z-index: 1500;
+		background: #ffffff;
+		border: 1px solid rgba(0, 0, 0, 0.08);
+		border-radius: 30px;
+		padding: 8px 16px;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 700;
+		color: #1e293b;
+		cursor: pointer;
+		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+		transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+		font-family: inherit;
+	}
+
+	.whats-new-trigger:hover {
+		transform: translateY(-2px);
+		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+		background: #f8fafc;
+	}
+
+	/* Modal Backdrop & Overlay */
+	.whats-new-backdrop {
+		position: fixed;
+		top: 0;
+		left: 0;
+		width: 100vw;
+		height: 100vh;
+		background: rgba(15, 23, 42, 0.7);
+		backdrop-filter: blur(8px);
+		-webkit-backdrop-filter: blur(8px);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 9999;
+		padding: 20px;
+		box-sizing: border-box;
+		overflow-y: auto;
+	}
+
+	.whats-new-modal {
+		position: relative;
+		background: #ffffff;
+		border-radius: 20px;
+		max-width: 480px;
+		width: 100%;
+		padding: 28px;
+		box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+		display: flex;
+		flex-direction: column;
+		text-align: left;
+		box-sizing: border-box;
+		max-height: 90vh;
+		overflow-y: auto;
+		animation: modalOpen 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+
+	@keyframes modalOpen {
+		from { transform: scale(0.9) translateY(10px); opacity: 0; }
+		to { transform: scale(1) translateY(0); opacity: 1; }
+	}
+
+	.whats-new-close {
+		position: absolute;
+		top: 16px;
+		right: 16px;
+		width: 32px;
+		height: 32px;
+		border-radius: 50%;
+		background: #f1f5f9;
+		color: #475569;
+		border: none;
+		font-size: 18px;
+		font-weight: bold;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		transition: background 0.15s ease;
+	}
+
+	.whats-new-close:hover {
+		background: #e2e8f0;
+		color: #0f172a;
+	}
+
+	.whats-new-header {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		margin-bottom: 24px;
+	}
+
+	.whats-new-icon {
+		font-size: 28px;
+		line-height: 1;
+	}
+
+	.whats-new-header h2 {
+		margin: 4px 0 0 0;
+		font-size: 22px;
+		font-weight: 800;
+		color: #0f172a;
+	}
+
+	.whats-new-tag {
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+		color: #2563eb;
+		background: #dbeafe;
+		padding: 4px 10px;
+		border-radius: 12px;
+		letter-spacing: 0.5px;
+	}
+
+	.whats-new-body {
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+		margin-bottom: 28px;
+		max-height: 45vh;
+		overflow-y: auto;
+		padding-right: 4px;
+	}
+
+	.new-feature-item {
+		display: flex;
+		align-items: flex-start;
+		gap: 16px;
+	}
+
+	.feature-bullet {
+		font-size: 22px;
+		padding: 8px;
+		background: #f8fafc;
+		border-radius: 12px;
+		line-height: 1;
+		flex-shrink: 0;
+	}
+
+	.feature-text h4 {
+		margin: 0 0 4px 0;
+		font-size: 15px;
+		font-weight: 700;
+		color: #1e293b;
+	}
+
+	.feature-text p {
+		margin: 0;
+		font-size: 13px;
+		color: #64748b;
+		line-height: 1.5;
+	}
+
+	.whats-new-cta {
+		background: #2563eb;
+		color: #ffffff;
+		border: none;
+		border-radius: 12px;
+		padding: 14px;
+		font-size: 14px;
+		font-weight: 700;
+		cursor: pointer;
+		transition: background 0.15s ease, transform 0.1s ease;
+		box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+	}
+
+	.whats-new-cta:hover {
+		background: #1d4ed8;
+	}
+
+	.whats-new-cta:active {
+		transform: scale(0.98);
+	}
+
+	@media (max-width: 768px) {
+		.whats-new-trigger {
+			top: auto;
+			bottom: 120px;
+			right: 16px;
+			padding: 8px 12px;
+		}
+		.whats-new-trigger-label {
+			display: none;
+		}
+		.whats-new-modal {
+			padding: 20px;
+			max-width: 90%;
 		}
 	}
 </style>

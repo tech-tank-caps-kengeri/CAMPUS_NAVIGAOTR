@@ -5,6 +5,36 @@
 	export let destinationName = '';
 	export let onStopNavigation = () => {};
 	export let onNavigate = () => {}; // Callback when user selects a location
+	export let onRecenter = () => {};
+
+	// Live nav telemetry from Map.svelte
+	export let distanceRemaining = null; // meters
+	export let etaMinutes = null;
+	export let nextInstruction = '';
+	export let gpsAccuracy = null;
+
+	// Formatted, live-updating labels for the trip sheet
+	$: distanceLabel =
+		distanceRemaining == null
+			? '—'
+			: distanceRemaining < 1000
+				? `${distanceRemaining} m`
+				: `${(distanceRemaining / 1000).toFixed(1)} km`;
+	$: etaLabel = etaMinutes == null ? '—' : `${etaMinutes} min`;
+	$: instructionLabel = nextInstruction || 'Getting your bearings…';
+	$: instructionArrow = arrowFor(nextInstruction);
+
+	function arrowFor(instr) {
+		if (!instr) return '↑';
+		if (instr.includes('right')) return instr.includes('Bear') ? '↗' : '→';
+		if (instr.includes('left')) return instr.includes('Bear') ? '↖' : '←';
+		if (instr === 'Turn around') return '↺';
+		if (instr === 'Continue straight') return '↑';
+		// Cardinal fallback ("Head NE" etc.)
+		const map = { N: '↑', NE: '↗', E: '→', SE: '↘', S: '↓', SW: '↙', W: '←', NW: '↖' };
+		const parts = instr.split(' ');
+		return map[parts[parts.length - 1]] || '↑';
+	}
 
 	let events = [];
 	let blocks = [];
@@ -14,7 +44,7 @@
 	let isLoading = true;
 
 	const dispatch = createEventDispatcher();
-	const TODAY = '2026-07-11';
+	const TODAY = new Date().toISOString().split('T')[0];
 	let showAllUpcoming = false;
 
 	// Computed properties for events
@@ -23,6 +53,10 @@
 		.filter((e) => e.date > TODAY)
 		.sort((a, b) => a.date.localeCompare(b.date));
 	$: visibleUpcomingEvents = showAllUpcoming ? upcomingEvents : upcomingEvents.slice(0, 5);
+	$: activeBlockName = getActiveBlockName(destinationName);
+	$: walkSpotlights = activeBlockName
+		? events.filter((event) => matchesBlock(event, activeBlockName)).slice(0, 3)
+		: [];
 
 	function formatLongDate(dateStr) {
 		const [year, month, day] = dateStr.split('-').map(Number);
@@ -123,9 +157,16 @@
 	}
 
 	function handleEventClick(event) {
+		// Events are stored as { location: { name, coordinates: [lng, lat] } }
+		const coords = event?.location?.coordinates;
+		const name = event?.location?.name || event.title;
+		if (!Array.isArray(coords) || coords.length < 2) {
+			console.warn('Event has no coordinates, cannot navigate:', event);
+			return;
+		}
 		dispatch('selectEvent', {
-			coordinates: [event.longitude, event.latitude],
-			venue: event.venue,
+			coordinates: [Number(coords[0]), Number(coords[1])],
+			venue: name,
 			title: event.title
 		});
 	}
@@ -134,6 +175,44 @@
 		if (block.coordinates) {
 			onNavigate(block.coordinates, block.name);
 		}
+	}
+
+	function normalizeText(value) {
+		return (value || '')
+			.toString()
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, ' ')
+			.trim();
+	}
+
+	function getActiveBlockName(name) {
+		const normalizedName = normalizeText(name);
+		if (!normalizedName) return '';
+
+		const directMatch = blocks.find((block) => {
+			const normalizedBlock = normalizeText(block.name);
+			return normalizedName.includes(normalizedBlock) || normalizedBlock.includes(normalizedName);
+		});
+
+		if (directMatch) return directMatch.name;
+
+		return name;
+	}
+
+	function matchesBlock(event, blockName) {
+		const venue = normalizeText(event?.venue);
+		const title = normalizeText(event?.title);
+		const block = normalizeText(blockName);
+		return venue.includes(block) || block.includes(venue) || title.includes(block);
+	}
+
+	function posterTone(domain = '') {
+		const value = normalizeText(domain);
+		if (value.includes('dance')) return 'poster-dance';
+		if (value.includes('music')) return 'poster-music';
+		if (value.includes('theatre') || value.includes('acting')) return 'poster-theatre';
+		if (value.includes('tech') || value.includes('code')) return 'poster-tech';
+		return 'poster-generic';
 	}
 
 	function toggleMinimize() {
@@ -149,17 +228,66 @@
 	on:mouseleave={() => (isHovered = false)}
 >
 	{#if isNavigating}
-		<!-- Unified Navigation Bar (Restored & Improved) -->
-		<div class="nav-bar-unified">
-			<div class="nav-info">
-				<span class="nav-label">NAVIGATING TO</span>
-				<div class="nav-target">{destinationName || 'Destination'}</div>
+		<!-- Walking Trip Sheet — mobile-first, hero + action layout. -->
+		<div class="trip-sheet" role="region" aria-label="Walking navigation">
+			<div class="trip-hero">
+				<div class="trip-arrow" aria-hidden="true">{instructionArrow}</div>
+				<div class="trip-hero-text">
+					<div class="trip-hero-top">
+						<span class="trip-distance">{distanceLabel}</span>
+						<span class="trip-eta-sep" aria-hidden="true">·</span>
+						<span class="trip-eta">{etaLabel}</span>
+						{#if gpsAccuracy != null}
+							<span class="trip-live-badge" title="GPS accuracy">
+								<span class="live-dot" aria-hidden="true"></span>
+								<span class="trip-live-acc">±{Math.round(gpsAccuracy)} m</span>
+							</span>
+						{/if}
+					</div>
+					<div class="trip-hero-sub">
+						<span class="trip-hero-instruction">{instructionLabel}</span>
+						<span class="trip-hero-to">to {destinationName || 'destination'}</span>
+					</div>
+				</div>
 			</div>
-			<div class="nav-actions">
-				<button class="nav-btn stop-btn" on:click={onStopNavigation}>
-					<span class="icon">✕</span> Stop<span class="btn-text-ext"> Navigation</span>
+
+			<div class="trip-actions">
+				<button
+					class="trip-btn recenter-inline"
+					on:click={onRecenter}
+					aria-label="Recenter on my location"
+				>
+					<span class="icon" aria-hidden="true">🎯</span>
+					<span class="btn-text">Recenter</span>
+				</button>
+				<button class="trip-btn stop-inline" on:click={onStopNavigation} aria-label="End walk">
+					<span class="icon" aria-hidden="true">✕</span>
+					<span class="btn-text">End walk</span>
 				</button>
 			</div>
+
+			{#if walkSpotlights.length > 0}
+				<div class="trip-spotlights" aria-label="Nearby block activity">
+					<div class="spotlight-heading">What’s happening in this block</div>
+					<div class="spotlight-list">
+						{#each walkSpotlights as event}
+							<div class={`spotlight-card ${posterTone(event.domain)}`}>
+								{#if event.poster}
+									<img src={event.poster} alt={event.title} class="spotlight-img" />
+								{:else}
+									<div class="spotlight-art" aria-hidden="true">
+										<span class="spotlight-domain">{event.domain || '📅'}</span>
+									</div>
+								{/if}
+								<div class="spotlight-copy">
+									<div class="spotlight-title">{event.title}</div>
+									<div class="spotlight-meta">{event.venue} · {event.date}</div>
+								</div>
+							</div>
+						{/each}
+					</div>
+				</div>
+			{/if}
 		</div>
 	{/if}
 
@@ -215,10 +343,17 @@
 							{#each liveEvents as event}
 								<div class="card event-card" on:click={() => handleEventClick(event)}>
 									<div class="card-content">
-										<h4>{event.domain} {event.title}</h4>
+										<div class="card-title-row">
+											{#if event.poster}
+												<img src={event.poster} alt={event.title} class="event-card-thumb" />
+											{:else}
+												<span class="event-card-domain">{event.domain || '📅'}</span>
+											{/if}
+											<h4>{event.title}</h4>
+										</div>
 										<div class="card-footer">
 											<span>📅 {formatLongDate(event.date)}</span>
-											<span>📍 {event.venue}</span>
+											<span>📍 {event.location?.name || event.venue || 'TBD'}</span>
 										</div>
 									</div>
 									<span class="right-arrow">→</span>
@@ -244,10 +379,17 @@
 							{#each visibleUpcomingEvents as event}
 								<div class="card event-card" on:click={() => handleEventClick(event)}>
 									<div class="card-content">
-										<h4>{event.domain} {event.title}</h4>
+										<div class="card-title-row">
+											{#if event.poster}
+												<img src={event.poster} alt={event.title} class="event-card-thumb" />
+											{:else}
+												<span class="event-card-domain">{event.domain || '📅'}</span>
+											{/if}
+											<h4>{event.title}</h4>
+										</div>
 										<div class="card-footer">
 											<span>📅 {formatShortDate(event.date)}</span>
-											<span>📍 {event.venue}</span>
+											<span>📍 {event.location?.name || event.venue || 'TBD'}</span>
 										</div>
 									</div>
 									<span class="right-arrow">→</span>
@@ -354,89 +496,270 @@
 		cursor: pointer;
 	}
 
-	/* Navigation Mode */
+	/* Navigation Mode — container becomes an invisible shell for the trip sheet. */
 	.sidebar-container.navigating {
+		top: auto;
+		bottom: 16px;
+		right: 16px;
+		left: auto;
 		height: auto;
-		width: auto;
-		min-width: 250px;
+		width: 420px;
+		max-width: calc(100vw - 32px);
 		padding: 0;
 		background: transparent;
 		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
 		border: none;
 		box-shadow: none;
 	}
 
-	.nav-bar-unified {
+	/* Walking Trip Sheet — the actual card */
+	.trip-sheet {
 		box-sizing: border-box;
 		background: var(--bg-glass);
-		backdrop-filter: blur(30px);
-		-webkit-backdrop-filter: blur(30px);
+		backdrop-filter: blur(24px);
+		-webkit-backdrop-filter: blur(24px);
 		border: 1px solid var(--border-glass);
-		padding: 5px 5px 5px 18px; /* Balanced, ultra-tight */
-		border-radius: 100px; /* Perfect Pill */
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
-		width: fit-content;
-		min-width: auto;
-		pointer-events: auto;
-	}
-
-	@media (min-width: 769px) {
-		.nav-bar-unified {
-			padding: 8px 8px 8px 24px;
-			gap: 24px;
-			min-width: 280px;
-		}
-	}
-
-	.nav-info {
+		border-radius: 24px;
+		padding: 18px 18px 16px;
+		box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
 		display: flex;
 		flex-direction: column;
+		gap: 14px;
+		pointer-events: auto;
+		animation: sheetSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 	}
 
-	.nav-label {
-		font-size: 9px; /* Smaller mobile lead */
-		font-weight: 800;
-		color: var(--primary);
-		letter-spacing: 1px;
-		line-height: 1;
-		margin-bottom: 2px;
-	}
-
-	@media (min-width: 769px) {
-		.nav-label {
-			font-size: 10px;
+	@keyframes sheetSlideUp {
+		from {
+			opacity: 0;
+			transform: translateY(24px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
 		}
 	}
 
-	.nav-target {
-		font-weight: 700;
+	.trip-instruction {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+	}
+
+	.trip-arrow {
+		flex-shrink: 0;
+		width: 52px;
+		height: 52px;
+		border-radius: 18px;
+		background: linear-gradient(135deg, var(--primary), #8b5cf6);
+		color: white;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 28px;
+		font-weight: 800;
+		line-height: 1;
+		box-shadow: 0 8px 20px rgba(99, 102, 241, 0.35);
+		animation: arrowNudge 1.8s ease-in-out infinite;
+	}
+
+	@keyframes arrowNudge {
+		0%, 100% { transform: translateY(0); }
+		50% { transform: translateY(-3px); }
+	}
+
+	.trip-instruction-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.trip-instruction-verb {
+		font-size: 17px;
+		font-weight: 800;
 		color: var(--text-main);
-		font-size: 15px; /* Slightly smaller for compact feel */
-		max-width: 110px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 		line-height: 1.2;
 	}
 
-	@media (min-width: 769px) {
-		.nav-target {
-			max-width: 200px;
-			font-size: 18px;
-		}
+	.trip-instruction-to {
+		font-size: 12px;
+		color: var(--text-muted);
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.4px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
-	.nav-actions {
+	.trip-stats {
 		display: flex;
-		gap: 8px;
-		margin-left: auto; /* Push to the right edge */
+		align-items: center;
+		gap: 6px;
+		padding: 10px 12px;
+		background: rgba(255, 255, 255, 0.55);
+		border: 1px solid rgba(0, 0, 0, 0.04);
+		border-radius: 16px;
 	}
 
-	.nav-btn {
-		height: 44px;
+	.trip-stat {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.trip-stat-value {
+		font-size: 17px;
+		font-weight: 800;
+		color: var(--text-main);
+		line-height: 1.1;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.trip-stat-label {
+		font-size: 10px;
+		text-transform: uppercase;
+		letter-spacing: 0.5px;
+		color: var(--text-muted);
+		font-weight: 700;
+	}
+
+	.trip-stat-live {
+		color: #16a34a;
+	}
+
+	.live-dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: #22c55e;
+		box-shadow: 0 0 0 rgba(34, 197, 94, 0.6);
+		animation: liveDotPulse 1.6s ease-out infinite;
+	}
+
+	@keyframes liveDotPulse {
+		0%   { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+		70%  { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+		100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+	}
+
+	.trip-stat-divider {
+		width: 1px;
+		height: 24px;
+		background: rgba(0, 0, 0, 0.08);
+	}
+
+	.trip-actions {
+		display: flex;
+		gap: 10px;
+	}
+
+	.trip-spotlights {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding-top: 6px;
+	}
+
+	.spotlight-heading {
+		font-size: 11px;
+		text-transform: uppercase;
+		letter-spacing: 0.8px;
+		font-weight: 800;
+		color: var(--text-muted);
+	}
+
+	.spotlight-list {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.spotlight-card {
+		display: flex;
+		gap: 12px;
+		align-items: center;
+		padding: 10px;
+		border-radius: 18px;
+		border: 1px solid rgba(255, 255, 255, 0.55);
+		background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.92));
+		box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+		overflow: hidden;
+	}
+
+	.spotlight-art {
+		width: 54px;
+		height: 54px;
+		border-radius: 16px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		background: linear-gradient(135deg, #1d4ed8, #38bdf8);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+	}
+
+	.spotlight-img {
+		width: 54px;
+		height: 54px;
+		border-radius: 16px;
+		object-fit: cover;
+		flex-shrink: 0;
+	}
+
+	.spotlight-domain {
+		font-size: 22px;
+		line-height: 1;
+	}
+
+	.spotlight-copy {
+		min-width: 0;
+	}
+
+	.spotlight-title {
+		font-size: 14px;
+		font-weight: 800;
+		color: var(--text-main);
+		line-height: 1.25;
+	}
+
+	.spotlight-meta {
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--text-muted);
+		font-weight: 600;
+	}
+
+	.poster-dance .spotlight-art {
+		background: linear-gradient(135deg, #be185d, #fb7185);
+	}
+
+	.poster-music .spotlight-art {
+		background: linear-gradient(135deg, #7c3aed, #22c55e);
+	}
+
+	.poster-theatre .spotlight-art {
+		background: linear-gradient(135deg, #f97316, #facc15);
+	}
+
+	.poster-tech .spotlight-art {
+		background: linear-gradient(135deg, #0f766e, #0ea5e9);
+	}
+
+	.poster-generic .spotlight-art {
+		background: linear-gradient(135deg, #0f172a, #64748b);
+	}
+
+	.trip-btn {
+		flex: 1;
+		min-height: 48px; /* Big touch target */
 		border: none;
 		border-radius: 16px;
 		display: flex;
@@ -445,59 +768,35 @@
 		gap: 8px;
 		font-weight: 700;
 		cursor: pointer;
-		transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-		font-size: 14px;
-		line-height: 1; /* Prevent vertical displacement */
+		transition: transform 0.2s ease, filter 0.2s ease, box-shadow 0.2s ease;
+		font-size: 15px;
+		line-height: 1;
 	}
 
-	.stop-btn {
-		height: 34px; /* Ultra compact */
-		padding: 0 16px;
+	.recenter-inline {
+		background: white;
+		color: var(--primary);
+		border: 1px solid rgba(99, 102, 241, 0.25);
+		box-shadow: 0 4px 12px rgba(99, 102, 241, 0.1);
+	}
+
+	.stop-inline {
 		background: linear-gradient(135deg, var(--accent), #ff5a79);
 		color: white;
-		box-shadow: 0 4px 12px rgba(244, 63, 94, 0.25);
-		letter-spacing: 0.3px;
-		border-radius: 100px; /* Perfect Pill */
-		font-size: 13px;
+		box-shadow: 0 6px 16px rgba(244, 63, 94, 0.32);
 	}
 
-	@media (min-width: 769px) {
-		.stop-btn {
-			height: 48px;
-			padding: 0 24px;
-			border-radius: 100px;
-			font-size: 14px;
-		}
+	.trip-btn:active {
+		transform: scale(0.97);
 	}
 
-	.btn-text-ext {
-		display: none;
+	.trip-btn:hover {
+		filter: brightness(1.08);
 	}
 
-	@media (min-width: 769px) {
-		.btn-text-ext {
-			display: inline;
-		}
-	}
-
-	.nav-btn .icon {
-		font-size: 14px;
-		opacity: 0.9;
-	}
-
-	@media (min-width: 769px) {
-		.nav-btn .icon {
-			font-size: 16px;
-		}
-	}
-
-	.nav-btn:hover {
-		transform: translateY(-2px);
-		filter: brightness(1.15);
-	}
-
-	.nav-btn:active {
-		transform: translateY(0) scale(0.96);
+	.trip-btn .icon {
+		font-size: 16px;
+		opacity: 0.95;
 	}
 
 	/* Arrival Overlay */
@@ -709,11 +1008,39 @@
 		margin-bottom: 8px;
 	}
 
+	.card-title-row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-bottom: 6px;
+	}
+
+	.event-card-domain {
+		font-size: 24px;
+		flex-shrink: 0;
+		width: 36px;
+		height: 36px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: rgba(99, 102, 241, 0.1);
+		border-radius: 10px;
+	}
+
+	.event-card-thumb {
+		width: 36px;
+		height: 36px;
+		border-radius: 10px;
+		object-fit: cover;
+		flex-shrink: 0;
+	}
+
 	.card h4 {
-		margin: 0 0 6px 0;
+		margin: 0;
 		font-size: 16px;
 		font-weight: 700;
 		color: var(--text-main);
+		flex: 1;
 	}
 
 	.card p {
@@ -812,34 +1139,102 @@
 		}
 
 		.sidebar-container.navigating {
-			bottom: 16px; /* Center-aligned with bottom controls row */
-			left: 16px;
-			right: 16px;
+			bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+			left: 14px;
+			right: 14px;
 			width: auto;
+			max-width: none;
 			transform: none;
 		}
 
-		.nav-bar-unified {
-			width: 100%;
+		.trip-sheet {
+			flex-direction: row;
+			align-items: center;
 			justify-content: space-between;
-			padding: 4px 4px 4px 12px; /* Snug, visually balanced margins */
-			border-radius: 20px;
+			padding: 10px 14px;
+			border-radius: 16px;
+			gap: 12px;
 		}
 
-		.nav-label {
-			font-size: 8px; /* Micro label scale */
+		.trip-hero {
+			flex: 1;
+			display: flex;
+			align-items: center;
+			gap: 10px;
 		}
 
-		.nav-target {
-			max-width: 150px;
-			font-size: 13px; /* Scaled down target title font-size */
+		.trip-arrow {
+			width: 36px;
+			height: 36px;
+			font-size: 20px;
+			border-radius: 10px;
+			flex-shrink: 0;
 		}
 
-		.stop-btn {
-			height: 28px; /* Ultra-compact action button height */
-			padding: 0 12px;
-			font-size: 10px; /* Scaled down button text scale */
-			border-radius: 14px;
+		.trip-hero-text {
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+			min-width: 0;
+		}
+
+		.trip-hero-top {
+			margin-bottom: 0;
+			display: flex;
+			align-items: center;
+			gap: 4px;
+		}
+
+		.trip-distance, .trip-eta {
+			font-size: 13px;
+			font-weight: 700;
+		}
+
+		.trip-hero-sub {
+			display: flex;
+			flex-direction: column;
+		}
+
+		.trip-hero-instruction {
+			font-size: 12px;
+			font-weight: 600;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.trip-hero-to {
+			display: none; /* Hide destination label to save space */
+		}
+
+		.trip-actions {
+			display: flex;
+			flex-direction: row;
+			gap: 6px;
+			margin-top: 0;
+			width: auto;
+			flex-shrink: 0;
+		}
+
+		.trip-btn {
+			min-height: 36px;
+			padding: 0 10px;
+			font-size: 12px;
+			border-radius: 10px;
+			width: auto;
+		}
+
+		.trip-btn .btn-text {
+			display: none; /* Hide text, only show icons on mobile */
+		}
+
+		.trip-btn .icon {
+			margin: 0;
+			font-size: 16px;
+		}
+
+		.trip-spotlights {
+			display: none !important; /* Hide spotlights during navigation on mobile */
 		}
 
 		.sheet-handle {

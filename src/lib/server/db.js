@@ -268,8 +268,9 @@ export async function updateEvent(id, eventData) {
 				{ $set: update },
 				{ returnDocument: 'after' }
 			);
-			if (!result?.value) return null;
-			updated = normalizeEvent(result.value);
+			const doc = result && (result.value !== undefined ? result.value : result);
+			if (!doc) return null;
+			updated = normalizeEvent(doc);
 		} else {
 			const cached = await redis.get(EVENTS_CACHE_KEY);
 			const list = cached ? JSON.parse(cached) : [];
@@ -334,6 +335,10 @@ export function validateEvent(data) {
 		if (!Array.isArray(data.location.coordinates) || data.location.coordinates.length !== 2) {
 			errors.push('Location coordinates must be an array of [longitude, latitude]');
 		}
+	}
+
+	if (data.poster && typeof data.poster !== 'string') {
+		errors.push('Poster URL must be a string');
 	}
 
 	return errors;
