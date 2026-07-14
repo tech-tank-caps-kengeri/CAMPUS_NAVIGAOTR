@@ -315,10 +315,10 @@
 		if (!browser) return;
 
 		const apiKey = CONFIG.OLA_MAPS_API_KEY;
-		if (!apiKey || apiKey === 'your_ola_maps_api_key_here') {
-			console.error('Ola Maps API Key is missing.');
+		if (useClassicMode && (!apiKey || apiKey === 'your_ola_maps_api_key_here')) {
+			console.error('Ola Maps API Key is missing for Classic Mode.');
 			alert(
-				'Ola Maps API Key Missing!\n\nPlease set VITE_OLA_MAPS_API_KEY in your .env file.\nGet a key at https://cloud.olakrutrim.com -> Credentials'
+				'Ola Maps API Key Missing!\n\nPlease set VITE_OLA_MAPS_API_KEY in your .env file to run Classic Mode.\nGet a key at https://cloud.olakrutrim.com -> Credentials'
 			);
 			return;
 		}
