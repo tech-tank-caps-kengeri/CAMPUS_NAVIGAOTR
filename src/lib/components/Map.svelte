@@ -94,6 +94,7 @@
 	export let etaMinutes = null;
 	export let nextInstruction = '';
 	export let showNavOverlay = false;
+	export let gpsAccuracy = null;
 
 	const useClassicMode = typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
 
@@ -113,8 +114,16 @@
 
 	$: if (map && map.getStyle && map.getStyle()) {
 		try {
-			if (map.getLayer('campus-buildings')) {
-				map.setLayoutProperty('campus-buildings', 'visibility', (isNavigating && !useClassicMode) ? 'none' : 'visible');
+			if (map.getLayer('campus-3d-models')) {
+				map.setLayoutProperty('campus-3d-models', 'visibility', isNavigating ? 'none' : 'visible');
+			}
+			const style = map.getStyle();
+			if (style && style.layers) {
+				for (const layer of style.layers) {
+					if (layer.type === 'fill-extrusion') {
+						map.setLayoutProperty(layer.id, 'visibility', isNavigating ? 'none' : 'visible');
+					}
+				}
 			}
 		} catch (e) {
 			// Ignore if style layer is not loaded yet
@@ -124,7 +133,7 @@
 	$: if (userMarker) {
 		const el = userMarker.getElement();
 		if (el) {
-			if (isNavigating && !useClassicMode) {
+			if (isNavigating) {
 				el.classList.add('navigating');
 			} else {
 				el.classList.remove('navigating');
@@ -214,8 +223,8 @@
 
 			map.flyTo({
 				center: userCoords,
-				zoom: 20,
-				pitch: 0,
+				zoom: 19,
+				pitch: 60,
 				bearing: currentHeading || 0,
 				speed: 1.5,
 				curve: 1
@@ -225,6 +234,7 @@
 		} else {
 			if (!navigator.geolocation) {
 				alert('Your device does not support GPS.');
+				stopNavigation();
 				return;
 			}
 			navigator.geolocation.getCurrentPosition(
@@ -241,6 +251,7 @@
 				(err) => {
 					console.warn('GPS getCurrentPosition error:', err.message);
 					alert('Unable to get your GPS location. Please make sure location is enabled and try again.');
+					stopNavigation();
 				},
 				{ enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
 			);
@@ -499,9 +510,9 @@
 			const currentZoom = map.getZoom();
 			map.flyTo({
 				center: pos,
-				zoom: Math.max(currentZoom, 19.5),
-				pitch: isNavigating ? 0 : 65,
-				bearing: 0,
+				zoom: Math.max(currentZoom, isNavigating ? 19 : 19.5),
+				pitch: isNavigating ? 60 : 65,
+				bearing: isNavigating ? (currentHeading || 0) : 0,
 				speed: 1.2,
 				curve: 1.42
 			});
@@ -594,8 +605,8 @@
 			if (isNavigating && !isManualLocation) {
 				map.easeTo({
 					center: userPos,
-					pitch: 0,
-					zoom: Math.max(map.getZoom(), 19.5),
+					pitch: 60,
+					zoom: Math.max(map.getZoom(), 19),
 					bearing: currentHeading || heading || 0,
 					duration: 1000,
 					easing: (t) => t
@@ -626,28 +637,26 @@
 			console.warn('GPS Error:', err.message);
 			gpsRetryCount++;
 			if (err.code === 1) {
-				dispatch('gps-error', { message: 'Location permission denied. Enable location in your browser settings.' });
+				dispatch('gps-error', { message: 'Location permission denied. Please allow location access in your browser settings and reload.' });
 			} else if (err.code === 2 || err.code === 3) {
 				if (gpsRetryCount <= 3) {
 					setTimeout(() => {
-						if (!watchId) {
-							navigator.geolocation.getCurrentPosition(onPosition, onError, {
-								enableHighAccuracy: true,
-								timeout: 15000,
-								maximumAge: 5000
-							});
-						}
+						navigator.geolocation.getCurrentPosition(onPosition, onError, {
+							enableHighAccuracy: true,
+							timeout: 15000,
+							maximumAge: 5000
+						});
 					}, 3000);
 				} else if (gpsRetryCount <= 5) {
 					setTimeout(() => {
-						if (!watchId) {
-							navigator.geolocation.getCurrentPosition(onPosition, onError, {
-								enableHighAccuracy: false,
-								timeout: 20000,
-								maximumAge: 10000
-							});
-						}
+						navigator.geolocation.getCurrentPosition(onPosition, onError, {
+							enableHighAccuracy: false,
+							timeout: 20000,
+							maximumAge: 10000
+						});
 					}, 5000);
+				} else {
+					dispatch('gps-error', { message: 'Unable to get GPS position. Make sure location is enabled and you have a clear view of the sky.' });
 				}
 			}
 		}
@@ -1118,7 +1127,7 @@
 			},
 			render(gl, matrix) {
 				if (!threeRenderer || !threeScene || !threeCamera) return;
-				if (isNavigating && !useClassicMode) return; // Hide 3D models when navigating!
+				if (isNavigating) return; // Hide 3D models when navigating
 				threeCamera.projectionMatrix = new THREE.Matrix4().fromArray(matrix);
 				threeRenderer.resetState();
 				threeRenderer.render(threeScene, threeCamera);
@@ -1825,17 +1834,25 @@
 	}
 
 	:global(.user-marker-wrap.navigating .user-heading-cone) {
-		display: none !important;
+		width: 120px;
+		height: 120px;
+		background: conic-gradient(
+			from -30deg at 50% 100%,
+			rgba(59, 130, 246, 0) 0deg,
+			rgba(59, 130, 246, 0.7) 30deg,
+			rgba(59, 130, 246, 0) 60deg,
+			rgba(59, 130, 246, 0) 360deg
+		);
 	}
 
 	:global(.user-marker-wrap.navigating .user-marker-glow) {
-		width: 24px;
-		height: 28px;
+		width: 30px;
+		height: 36px;
 		background-color: #3b82f6;
-		border: 2px solid white;
-		border-radius: 0;
-		box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
-		clip-path: polygon(50% 0%, 0% 100%, 50% 75%, 100% 100%);
+		border: 3px solid white;
+		border-radius: 4px;
+		box-shadow: 0 4px 14px rgba(59, 130, 246, 0.6);
+		clip-path: polygon(50% 0%, 0% 100%, 50% 78%, 100% 100%);
 		animation: none;
 		transition: transform 150ms cubic-bezier(0.25, 0.8, 0.25, 1);
 	}

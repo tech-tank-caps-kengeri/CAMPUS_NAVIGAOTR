@@ -189,6 +189,10 @@
 		if (mapComponent) mapComponent.handleRecenter();
 	}
 
+	function handleGpsError(e) {
+		alert(e.detail.message);
+	}
+
 	function updateUrlParams(paramsObj) {
 		if (typeof window === 'undefined') return;
 		const url = new URL(window.location.href);
@@ -436,6 +440,7 @@
 		on:navigationStart={handleNavigationStart}
 		on:navigationEnd={handleNavigationEnd}
 		on:arrival={handleArrival}
+		on:gps-error={handleGpsError}
 	/>
 	<EventsSidebar
 		onNavigate={handleNavigation}
