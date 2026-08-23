@@ -1,7 +1,6 @@
 <script>
 	import { onMount, onDestroy } from 'svelte';
 
-	const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 
 	let map;
 	let mapboxgl;
@@ -60,7 +59,7 @@
 		if (map) map.remove();
 	});
 
-	function initMap() {
+	/*function initMap() {
 		mapboxgl = window.mapboxgl;
 		MapboxDraw = window.MapboxDraw;
 
@@ -73,7 +72,7 @@
 			zoom: 17.5,
 			pitch: 0,
 			bearing: 0
-		});
+		});*/
 
 		draw = new MapboxDraw({
 			displayControlsDefault: false,

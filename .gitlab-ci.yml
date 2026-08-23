@@ -22,7 +22,6 @@ build:
     - |
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
-        --build-arg VITE_MAPBOX_TOKEN="$VITE_MAPBOX_TOKEN" \
         -t $IMAGE_NAME:$IMAGE_TAG \
         --push .
 
