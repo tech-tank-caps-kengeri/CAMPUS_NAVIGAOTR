@@ -6,7 +6,6 @@
 	import * as THREE from 'three';
 	import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 	import FloorPlan from './FloorPlan.svelte';
-	import { findIndoorRoute, FLOOR_ROOMS, ROOM_COORDS } from '$lib/indoor-data.js';
 
 	const dispatch = createEventDispatcher();
 

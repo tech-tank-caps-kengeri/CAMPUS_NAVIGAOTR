@@ -22,7 +22,10 @@ build:
     - |
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
-        -t $IMAGE_NAME:$IMAGE_TAG \
+        --provenance=false \
+        --sbom=false \
+        -t $IMAGE_NAME:$CI_COMMIT_SHORT_SHA \
+        -t $IMAGE_NAME:latest \
         --push .
 
   only:
