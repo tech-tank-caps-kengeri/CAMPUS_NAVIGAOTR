@@ -570,7 +570,7 @@
 
 				userHeadingConeEl = cone;
 
-				userMarker = new maplibregl.Marker({ element: el, draggable: false })
+				userMarker = new maplibregl.Marker({ element: el, draggable: true })
 					.setLngLat(userPos)
 					.addTo(map);
 
