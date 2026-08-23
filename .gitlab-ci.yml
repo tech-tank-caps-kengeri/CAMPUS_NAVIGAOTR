@@ -12,18 +12,30 @@ build:
   image: docker:24
 
   services:
-    - docker:24-dind
+    - name: docker:24-dind
+      command: ["--tls=false"]
+
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
 
   before_script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
-    - docker buildx create --use
+    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+    - docker buildx rm campus-builder || true
+    - docker buildx create --name campus-builder --driver docker-container --use --bootstrap
+    - docker buildx inspect --bootstrap
 
   script:
     - |
       docker buildx build \
+        --builder campus-builder \
         --platform linux/amd64,linux/arm64 \
-        -t $IMAGE_NAME:$IMAGE_TAG \
-        --push .
+        --tag "$IMAGE_NAME:$IMAGE_TAG" \
+        --push \
+        .
+
+  after_script:
+    - docker buildx rm campus-builder || true
 
   only:
     - main
@@ -35,7 +47,7 @@ deploy:
     - shell
 
   script:
-    - kubectl set image deployment/campus-navigator campus-navigator=$IMAGE_NAME:$IMAGE_TAG -n campus-navigator
+    - kubectl set image deployment/campus-navigator campus-navigator="$IMAGE_NAME:$IMAGE_TAG" -n campus-navigator
 
   only:
     - main
