@@ -583,7 +583,9 @@
 
 				dispatch('gps-acquired', { accuracy });
 			} else {
-				userMarker.setLngLat(userPos);
+				if (!isManualLocation) {
+					userMarker.setLngLat(userPos);
+				}
 			}
 
 			if (isManualLocation) {
@@ -600,32 +602,29 @@
 				}
 			}
 
-			if (isNavigating) {
-				if(!isManualLocation) {
-					map.easeTo({
-						center: userPos,
-						pitch: 60,
-						zoom: Math.max(map.getZoom(), 19),
-						bearing: currentHeading || heading || 0,
-						duration: 1000,
-						easing: (t) => t
-					})
-				};
+			if (isNavigating && !isManualLocation) {
+				map.easeTo({
+					center: userPos,
+					pitch: 60,
+					zoom: Math.max(map.getZoom(), 19),
+					bearing: currentHeading || heading || 0,
+					duration: 1000,
+					easing: (t) => t
+				});
 
 				if (currentDestination) {
-					const directDist = getDistance(userPos, currentDestination);
-					const pathDist = getPathDistanceRemaining(userPos, activeRouteCoords, currentDestination);
+					const dist = getDistance(userPos, currentDestination);
 
-					distanceRemaining = Math.round(pathDist);
-					etaMinutes = Math.max(1, Math.round(pathDist / 1.4 / 60));
-					nextInstruction = buildDynamicInstruction(userPos, activeRouteCoords, currentDestination);
+					distanceRemaining = Math.round(dist);
+					etaMinutes = Math.max(1, Math.round(dist / 1.4 / 60));
+					nextInstruction = buildInstruction(userPos, currentDestination);
 					dispatch('navProgress', {
 						distanceRemaining,
 						etaMinutes,
 						nextInstruction
 					});
 
-					if (directDist < 15) {
+					if (dist < 15) {
 						triggerArrivalCelebration(currentDestination);
 						dispatch('arrival', { destinationName: currentDestinationName });
 						stopNavigation();
@@ -694,45 +693,6 @@
 		return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 	}
 
-	function getPathDistanceRemaining(userPos, pathCoords, dest) {
-		if (!pathCoords || pathCoords.length === 0) return getDistance(userPos, dest);
-		let minDist = Infinity;
-		let closestIdx = 0;
-		for (let i = 0; i < pathCoords.length; i++) {
-			const d = getDistance(userPos, pathCoords[i]);
-			if (d < minDist) {
-				minDist = d;
-				closestIdx = i;
-			}
-		}
-		let distRemaining = minDist;
-		for (let i = closestIdx; i < pathCoords.length - 1; i++) {
-			distRemaining += getDistance(pathCoords[i], pathCoords[i+1]);
-		}
-		return distRemaining;
-	}
-
-	function buildDynamicInstruction(userPos, pathCoords, dest) {
-		if (!pathCoords || pathCoords.length < 2) return buildInstruction(userPos, dest);
-		let minDist = Infinity;
-		let closestIdx = 0;
-		for (let i = 0; i < pathCoords.length; i++) {
-			const d = getDistance(userPos, pathCoords[i]);
-			if (d < minDist) {
-				minDist = d;
-				closestIdx = i;
-			}
-		}
-		let targetIdx = closestIdx;
-		let accumulatedDist = 0;
-		for (let i = closestIdx; i < pathCoords.length - 1; i++) {
-			accumulatedDist += getDistance(pathCoords[i], pathCoords[i+1]);
-			targetIdx = i + 1;
-			if (accumulatedDist > 8) break;
-		}
-		return buildInstruction(userPos, pathCoords[targetIdx]);
-	}
-
 	function buildInstruction(userPos, dest) {
 		const target = bearingBetween(userPos, dest);
 		if (hasRealHeading) {
@@ -791,13 +751,7 @@
 				applyHeadingRotation();
 			}
 		};
-		const attach = () => {
-			if (typeof window !== 'undefined' && 'ondeviceorientationabsolute' in window) {
-				window.addEventListener('deviceorientationabsolute', handler, true);
-			} else {
-				window.addEventListener('deviceorientation', handler, true);
-			}
-		};
+		const attach = () => window.addEventListener('deviceorientation', handler, true);
 		orientationHandler = handler;
 
 		if (
@@ -1920,6 +1874,7 @@
 		transform-origin: 50% 100%;
 		filter: blur(1px);
 		pointer-events: none;
+		transition: transform 220ms cubic-bezier(0.25, 0.8, 0.25, 1);
 	}
 
 	:global(.user-marker-glow) {
