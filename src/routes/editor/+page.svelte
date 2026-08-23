@@ -63,7 +63,7 @@
 		mapboxgl = window.mapboxgl;
 		MapboxDraw = window.MapboxDraw;
 
-		mapboxgl.accessToken = MAPBOX_TOKEN;
+		/*mapboxgl.accessToken = MAPBOX_TOKEN;
 
 		map = new mapboxgl.Map({
 			container: 'editor-map',
@@ -72,7 +72,7 @@
 			zoom: 17.5,
 			pitch: 0,
 			bearing: 0
-		});*/
+		});
 
 		draw = new MapboxDraw({
 			displayControlsDefault: false,
@@ -204,7 +204,8 @@
 				selectedFeatureId = null;
 			}
 		});
-	}
+	}*/
+	
 
 	function saveArea() {
 		if (!areaName.trim()) {
