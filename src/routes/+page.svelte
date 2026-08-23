@@ -30,56 +30,124 @@
 	let gpsAccuracy = null;
 
 	const allowedBlocks = [
-		'Block 1', 'Block 2', 'Block 3', 'Block 4', 'Block 5', 'Block 6',
-		'Devadan Block', 'Devdan Block', 'Architecture Block',
-		'PU College', 'KNS / Bandstand', 'CCD',
-		'Amphitheatre 1', 'Amphitheatre 2',
-		'Football Ground', 'Basketball 1', 'Basketball 2',
-		'Tennis Court', 'Long Jump', 'Chapel', 'Open Auditorium',
-		'North Canteen', 'MBA Canteen',
-		'Pond 1', 'Pond 2', 'Pond 3', 'Pond 4', 'Pond 5',
-		'Pond 6', 'Pond 7', 'Pond 8',
-		'Laundry', 'Juice World'
+		'Block 1',
+		'Block 2',
+		'Block 3',
+		'Block 4',
+		'Block 5',
+		'Block 6',
+		'Devadan Block',
+		'Devdan Block',
+		'Architecture Block',
+		'PU College',
+		'KNS / Bandstand',
+		'CCD',
+		'Amphitheatre 1',
+		'Amphitheatre 2',
+		'Football Ground',
+		'Basketball 1',
+		'Basketball 2',
+		'Tennis Court',
+		'Long Jump',
+		'Chapel',
+		'Open Auditorium',
+		'North Canteen',
+		'MBA Canteen',
+		'Pond 1',
+		'Pond 2',
+		'Pond 3',
+		'Pond 4',
+		'Pond 5',
+		'Pond 6',
+		'Pond 7',
+		'Pond 8',
+		'Laundry',
+		'Juice World'
 	];
 
 	const SubVenues = {
 		'Block 1': [
-			'Auditorium', 'Library', 'Accounts Office', 'Conference Rooms',
-			'Chemistry Lab', 'Staff Room', 'Principal Office', 'Admin Block'
+			'Auditorium',
+			'Library',
+			'Accounts Office',
+			'Conference Rooms',
+			'Chemistry Lab',
+			'Staff Room',
+			'Principal Office',
+			'Admin Block'
 		],
 		'Block 2': [
-			'Seminar Hall', 'IT Services', 'SWO Office',
-			"Dean's Office", 'Faculty Cabins', 'Electronics Lab',
-			'Computer Science Dept', 'Mathematics Dept'
+			'Seminar Hall',
+			'IT Services',
+			'SWO Office',
+			"Dean's Office",
+			'Faculty Cabins',
+			'Electronics Lab',
+			'Computer Science Dept',
+			'Mathematics Dept'
 		],
 		'Block 3': [
-			'Auditorium', 'Health Center', 'CAPS Office', 'Electric Lab',
-			'Placement Office', 'GD Room', 'Sports Department',
-			'Music Room', 'Amogha Hall', 'Physics Dept'
+			'Auditorium',
+			'Health Center',
+			'CAPS Office',
+			'Electric Lab',
+			'Placement Office',
+			'GD Room',
+			'Sports Department',
+			'Music Room',
+			'Amogha Hall',
+			'Physics Dept'
 		],
 		'Block 4': [
-			'Library', 'South Canteen', "Nandhi's", 'Lake View',
-			'Stationery Shop', 'Gym', 'Dance Studio', 'Sports Room',
-			"Mingo's", 'Girls Hostel', 'ATM', 'Commerce Dept',
+			'Library',
+			'South Canteen',
+			"Nandhi's",
+			'Lake View',
+			'Stationery Shop',
+			'Gym',
+			'Dance Studio',
+			'Sports Room',
+			"Mingo's",
+			'Girls Hostel',
+			'ATM',
+			'Commerce Dept',
 			'Management Dept'
 		],
 		'Block 5': [
-			'Incubation Cell', 'LG Labs', 'Centre of Excellence',
-			'Happiness Hub', 'Examination Office', 'Seminar Hall',
-			'Research Centre', 'Biotechnology Lab'
+			'Incubation Cell',
+			'LG Labs',
+			'Centre of Excellence',
+			'Happiness Hub',
+			'Examination Office',
+			'Seminar Hall',
+			'Research Centre',
+			'Biotechnology Lab'
 		],
 		'Block 6': [
-			'Physics Lab', 'Mech Labs', 'Civil Lab', 'Engineering Labs',
-			'Robotics Lab', '3D Printing Lab', 'Project Lab'
+			'Physics Lab',
+			'Mech Labs',
+			'Civil Lab',
+			'Engineering Labs',
+			'Robotics Lab',
+			'3D Printing Lab',
+			'Project Lab'
 		],
 		'Architecture Block': [
-			'Design Studio', 'Model Making Room', 'Crystal Block',
-			'Seminar Hall', 'Architecture Library', 'Exhibition Hall'
+			'Design Studio',
+			'Model Making Room',
+			'Crystal Block',
+			'Seminar Hall',
+			'Architecture Library',
+			'Exhibition Hall'
 		],
 		'Devdan Block': ['Auditorium', 'Green Room', 'Backstage Area'],
 		'PU College': [
-			'PU Admin', 'PU Library', 'Science Lab', 'Computer Lab',
-			'PU Auditorium', 'Staff Room'
+			'PU Admin',
+			'PU Library',
+			'Science Lab',
+			'Computer Lab',
+			'PU Auditorium',
+			'Staff Room'
 		],
 		'KNS / Bandstand': ['KNS Bakes & Treats', 'Bandstand Seating', 'Food Court'],
 		CCD: ['Coffee & Beverages', 'Indoor Seating', 'Outdoor Terrace'],
@@ -90,7 +158,7 @@
 		'Basketball 2': ['Basketball Court 2', 'Spectator Area'],
 		'Tennis Court': ['Tennis Court', 'Player Seating'],
 		'Long Jump': ['Long Jump Pit', 'Runway Track'],
-		'Chapel': ['Main Chapel', 'Prayer Hall', 'Meditation Room'],
+		Chapel: ['Main Chapel', 'Prayer Hall', 'Meditation Room'],
 		'Open Auditorium': ['Open Stage', 'Seating Arena', 'Backstage'],
 		'North Canteen': ['North Canteen', 'Food Counter', 'Seating Area'],
 		'MBA Canteen': ['MBA Canteen', 'Quick Bites', 'Indoor Seating'],
@@ -102,47 +170,48 @@
 		'Pond 6': ['Pond 6 Relaxation Zone'],
 		'Pond 7': ['Pond 7 Bench Area'],
 		'Pond 8': ['Pond 8 Lotus Garden'],
-		'Laundry': ['Laundry Service', 'Ironing Station'],
+		Laundry: ['Laundry Service', 'Ironing Station'],
 		'Juice World': ['Juice Counter', 'Smoothie Bar', 'Seating']
 	};
 
 	const VenueEntrances = {
 		'Block 1': [77.4361, 12.8625],
-		'Auditorium': [77.4360, 12.8628],
-		'Library': [77.4363, 12.8626],
+		Auditorium: [77.436, 12.8628],
+		Library: [77.4363, 12.8626],
 		'Accounts Office': [77.4362, 12.8624],
 		'Block 3': [77.4388, 12.8622],
 		'Health Center': [77.4387, 12.8621],
 		'CAPS Office': [77.4387, 12.8623],
-		'Block 4': [77.4400, 12.8615],
+		'Block 4': [77.44, 12.8615],
 		'South Canteen': [77.4399, 12.8613],
-		"Gym": [77.4401, 12.8616],
+		Gym: [77.4401, 12.8616],
 		'Block 5': [77.4385, 12.8623],
 		'Incubation Cell': [77.4384, 12.8622],
 		'Block 6': [77.4378, 12.8625],
 		'Engineering Labs': [77.4377, 12.8624],
 		'Open Auditorium': [77.4385, 12.8624],
-		'North Canteen': [77.4410, 12.8610],
-		'MBA Canteen': [77.4400, 12.8610],
-		'CCD': [77.4395, 12.8615],
-		'Football Ground': [77.4375, 12.8600],
+		'North Canteen': [77.441, 12.861],
+		'MBA Canteen': [77.44, 12.861],
+		CCD: [77.4395, 12.8615],
+		'Football Ground': [77.4375, 12.86],
 		'Architecture Block': [77.4405, 12.8618],
-		'Chapel': [77.4400, 12.8605]
+		Chapel: [77.44, 12.8605]
 	};
 
-	let showWhatsNew = false;
-	let useClassicMode = typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
+	// let showWhatsNew = false;
+	let useClassicMode =
+		typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
 
-	function openWhatsNew() {
-		showWhatsNew = true;
-	}
+	// function openWhatsNew() {
+	// 	showWhatsNew = true;
+	// }
 
-	function closeWhatsNew() {
-		showWhatsNew = false;
-		if (typeof window !== 'undefined') {
-			localStorage.setItem('cn_version_seen', '1.2.0');
-		}
-	}
+	// function closeWhatsNew() {
+	// 	showWhatsNew = false;
+	// 	if (typeof window !== 'undefined') {
+	// 		localStorage.setItem('cn_version_seen', '1.2.0');
+	// 	}
+	// }
 
 	function handleClassicModeToggle() {
 		if (typeof window !== 'undefined') {
@@ -222,9 +291,7 @@
 		}
 
 		if (destName) {
-			const item = searchableItems.find(
-				(i) => i.name.toLowerCase() === destName.toLowerCase()
-			);
+			const item = searchableItems.find((i) => i.name.toLowerCase() === destName.toLowerCase());
 			if (item && item.coordinates) {
 				handleNavigation(item.coordinates, item.name);
 			}
@@ -474,12 +541,12 @@
 	/>
 
 	<!-- Floating What's New Button -->
-	<button class="whats-new-trigger" on:click={openWhatsNew} title="What's New in this version">
+	<!-- <button class="whats-new-trigger" on:click={openWhatsNew} title="What's New in this version">
 		🎁 <span class="whats-new-trigger-label">Updates</span>
-	</button>
+	</button> -->
 
 	<!-- What's New Announcement Modal -->
-	{#if showWhatsNew}
+	<!-- {#if showWhatsNew}
 		<div class="whats-new-backdrop" on:click={closeWhatsNew}>
 			<div class="whats-new-modal" on:click|stopPropagation>
 				<button class="whats-new-close" on:click={closeWhatsNew}>×</button>
@@ -488,13 +555,16 @@
 					<h2>What's New in v1.2</h2>
 					<span class="whats-new-tag">Latest Update</span>
 				</div>
-				
+
 				<div class="whats-new-body">
 					<div class="new-feature-item">
 						<div class="feature-bullet">🗺️</div>
 						<div class="feature-text">
 							<h4>Google Maps-Style Navigation</h4>
-							<p>Thick blue route lines covering the road width, location triangle chevrons, and automatic 2D maps perspective while walking.</p>
+							<p>
+								Thick blue route lines covering the road width, location triangle chevrons, and
+								automatic 2D maps perspective while walking.
+							</p>
 						</div>
 					</div>
 
@@ -502,7 +572,10 @@
 						<div class="feature-bullet">⚡</div>
 						<div class="feature-text">
 							<h4>Offline Image Caching</h4>
-							<p>Event posters are pre-cached in local Cache Storage for instant offline loading and sidebar event list previews.</p>
+							<p>
+								Event posters are pre-cached in local Cache Storage for instant offline loading and
+								sidebar event list previews.
+							</p>
 						</div>
 					</div>
 
@@ -510,23 +583,30 @@
 						<div class="feature-bullet">📦</div>
 						<div class="feature-text">
 							<h4>Event Banner Clustering</h4>
-							<p>Banners on the map are consolidated to show "Event + X more" to prevent cluttering when multiple events are in the same block.</p>
+							<p>
+								Banners on the map are consolidated to show "Event + X more" to prevent cluttering
+								when multiple events are in the same block.
+							</p>
 						</div>
 					</div>
 				</div>
-				
+
 				<div class="legacy-toggle-container">
 					<span class="legacy-toggle-label">Use Production Mode (Classic Style)</span>
 					<label class="switch-toggle">
-						<input type="checkbox" bind:checked={useClassicMode} on:change={handleClassicModeToggle}>
+						<input
+							type="checkbox"
+							bind:checked={useClassicMode}
+							on:change={handleClassicModeToggle}
+						/>
 						<span class="slider-round"></span>
 					</label>
 				</div>
-				
+
 				<button class="whats-new-cta" on:click={closeWhatsNew}>Let's Go!</button>
 			</div>
 		</div>
-	{/if}
+	{/if} -->
 </div>
 
 <style>
@@ -671,9 +751,15 @@
 	}
 
 	@keyframes liveChipPulse {
-		0%   { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
-		70%  { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
-		100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+		0% {
+			box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+		}
+		70% {
+			box-shadow: 0 0 0 8px rgba(34, 197, 94, 0);
+		}
+		100% {
+			box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+		}
 	}
 
 	@media (max-width: 768px) {
@@ -758,8 +844,14 @@
 	}
 
 	@keyframes modalOpen {
-		from { transform: scale(0.9) translateY(10px); opacity: 0; }
-		to { transform: scale(1) translateY(0); opacity: 1; }
+		from {
+			transform: scale(0.9) translateY(10px);
+			opacity: 0;
+		}
+		to {
+			transform: scale(1) translateY(0);
+			opacity: 1;
+		}
 	}
 
 	.whats-new-close {
@@ -865,7 +957,9 @@
 		font-size: 14px;
 		font-weight: 700;
 		cursor: pointer;
-		transition: background 0.15s ease, transform 0.1s ease;
+		transition:
+			background 0.15s ease,
+			transform 0.1s ease;
 		box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 	}
 
@@ -915,19 +1009,19 @@
 		right: 0;
 		bottom: 0;
 		background-color: #cbd5e1;
-		transition: .2s;
+		transition: 0.2s;
 		border-radius: 24px;
 	}
 
 	.slider-round:before {
 		position: absolute;
-		content: "";
+		content: '';
 		height: 18px;
 		width: 18px;
 		left: 3px;
 		bottom: 3px;
 		background-color: white;
-		transition: .2s;
+		transition: 0.2s;
 		border-radius: 50%;
 	}
 
