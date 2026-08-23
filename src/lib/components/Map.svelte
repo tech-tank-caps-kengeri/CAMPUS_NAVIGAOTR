@@ -37,9 +37,10 @@
 		[77.4455, 12.866]
 	];
 
-	const ROUTE_CACHE_PREFIX = 'caps-route-v2:';
+	const ROUTE_CACHE_PREFIX = 'caps-route-v4:';
 
-	const OLA_STYLE = 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json';
+	const OLA_STYLE =
+		'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json';
 	const DEFAULT_MODEL_URL = '/models/campus-default.glb';
 	const MODEL_REGISTRY = {
 		'Block 1': '/models/main-block.glb',
@@ -76,6 +77,26 @@
 
 	const DIRECTIONS_ENDPOINT = 'https://api.olamaps.io/routing/v1/directions';
 
+	// ─── Exact surveyed campus paths (all in [longitude, latitude] GeoJSON order) ────
+
+	// The full indoor corridor running right-to-left along Blocks 1 → 2 → 3 → 4.
+	// Used as a permanent visual overlay so users can see the walkway even without
+	// active navigation.
+	const CAMPUS_WALKWAY_CORRIDOR = [
+		[77.43809748120074, 12.862997098424142], // Block 1
+		[77.43819739350108, 12.862987292549626], // Block 2
+		[77.43843500039723, 12.862924159332303], // Block 2 exit
+		[77.43870685839771, 12.862824168515363], // Block 3
+		[77.43903555943622, 12.862557927710295] // Block 4 entry
+	];
+
+	// The unmapped parallel shortcut from Block 4 entry down to the road entry.
+	// This segment physically exists but is missing from Ola Maps' road network.
+	const UNMAPPED_ROAD_B3_B4 = [
+		[77.43903555943622, 12.862557927710295], // Block 4 entry  (top of unmapped link)
+		[77.4390009593243, 12.862190490837941] // Parallel entry from Block 3 / road entry
+	];
+
 	let map;
 	let userMarker = null;
 	let userHeadingConeEl = null;
@@ -96,7 +117,8 @@
 	export let showNavOverlay = false;
 	export let gpsAccuracy = null;
 
-	const useClassicMode = typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
+	const useClassicMode =
+		typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
 
 	let currentHeading = 0;
 	let hasRealHeading = false;
@@ -148,7 +170,7 @@
 				const userPos = userMarker.getLngLat().toArray();
 				const startPt = activeRouteCoords[0];
 				const dist = getDistance(userPos, startPt);
-				
+
 				if (dist > 3) {
 					const connectorGeojson = {
 						type: 'Feature',
@@ -198,25 +220,84 @@
 	let indoorBuilding = 'Block 1';
 	let indoorFloor = 'Ground Floor';
 
+	const BUILDING_ROAD_CENTERS = {
+		'Block 1': [77.43809748120074, 12.862997098424142],
+		'Block 2': [77.43819739350108, 12.862987292549626],
+		'Block 3': [77.43870685839771, 12.862824168515363],
+		'Block 4': [77.43903555943622, 12.862557927710295],
+		'Open Auditorium': [77.438488, 12.862438]
+	};
+
+	function resolveBuildingCenter(coords, name = '') {
+		const lower = (name || '').toLowerCase();
+		if (
+			lower.includes('block 1') ||
+			lower.includes('principal') ||
+			lower.includes('chemistry') ||
+			lower.includes('dean') ||
+			lower.includes('accounts')
+		) {
+			return BUILDING_ROAD_CENTERS['Block 1'];
+		}
+		if (
+			lower.includes('block 2') ||
+			lower.includes('computer science') ||
+			lower.includes('mathematics') ||
+			lower.includes('seminar hall')
+		) {
+			return BUILDING_ROAD_CENTERS['Block 2'];
+		}
+		if (
+			lower.includes('block 3') ||
+			lower.includes('health') ||
+			lower.includes('caps') ||
+			lower.includes('placement') ||
+			lower.includes('electric') ||
+			lower.includes('physics') ||
+			lower.includes('music') ||
+			lower.includes('amogha') ||
+			lower.includes('swo')
+		) {
+			return BUILDING_ROAD_CENTERS['Block 3'];
+		}
+		if (
+			lower.includes('block 4') ||
+			lower.includes('canteen') ||
+			lower.includes('gym') ||
+			lower.includes('nandhi') ||
+			lower.includes('lake view') ||
+			lower.includes('stationery') ||
+			lower.includes('mingo') ||
+			lower.includes('hostel')
+		) {
+			return BUILDING_ROAD_CENTERS['Block 4'];
+		}
+		if (lower.includes('open auditorium') || lower.includes('auditorium')) {
+			return BUILDING_ROAD_CENTERS['Open Auditorium'];
+		}
+		return coords;
+	}
+
 	export function navigateTo(targetCoords, locationName = 'Destination') {
 		if (!map) return;
+		const effectiveCoords = resolveBuildingCenter(targetCoords, locationName);
 		currentDestinationName = locationName;
 		startNavigation(locationName);
 
 		if (destinationMarker) destinationMarker.remove();
 		destinationMarker = new maplibregl.Marker({ color: '#22c55e' })
-			.setLngLat(targetCoords)
+			.setLngLat(effectiveCoords)
 			.setPopup(new maplibregl.Popup().setHTML(`<b>${locationName}</b>`))
 			.addTo(map);
 		destinationMarker.togglePopup();
 
 		if (userMarker) {
-			currentDestination = targetCoords;
+			currentDestination = effectiveCoords;
 			const userPos = userMarker.getLngLat();
 			const userCoords = [userPos.lng, userPos.lat];
 
 			if (!isInsideCampus(userCoords)) {
-				openExternalMaps(targetCoords, locationName);
+				openExternalMaps(effectiveCoords, locationName);
 				stopNavigation();
 				return;
 			}
@@ -230,7 +311,7 @@
 				curve: 1
 			});
 
-			getRoute(userCoords, targetCoords, false, locationName);
+			getRoute(userCoords, effectiveCoords, false, locationName);
 		} else {
 			if (!navigator.geolocation) {
 				alert('Your device does not support GPS.');
@@ -241,16 +322,18 @@
 				(pos) => {
 					const userCoords = [pos.coords.longitude, pos.coords.latitude];
 					if (!isInsideCampus(userCoords)) {
-						openExternalMaps(targetCoords, locationName);
+						openExternalMaps(effectiveCoords, locationName);
 						stopNavigation();
 						return;
 					}
 					map.flyTo({ center: userCoords, zoom: 19 });
-					getRoute(userCoords, targetCoords, false, locationName);
+					getRoute(userCoords, effectiveCoords, false, locationName);
 				},
 				(err) => {
 					console.warn('GPS getCurrentPosition error:', err.message);
-					alert('Unable to get your GPS location. Please make sure location is enabled and try again.');
+					alert(
+						'Unable to get your GPS location. Please make sure location is enabled and try again.'
+					);
 					stopNavigation();
 				},
 				{ enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
@@ -300,10 +383,9 @@
 			curve: 1.42
 		});
 
-		const popup = new maplibregl.Popup({ offset: 25 })
-			.setHTML(
-				`<b>${eventTitle}</b><br><span style="font-size: 12px; color: var(--text-muted);">📍 ${locationName}</span><br><button id="btn-go-event" class="popup-btn">Go Here</button>`
-			);
+		const popup = new maplibregl.Popup({ offset: 25 }).setHTML(
+			`<b>${eventTitle}</b><br><span style="font-size: 12px; color: var(--text-muted);">📍 ${locationName}</span><br><button id="btn-go-event" class="popup-btn">Go Here</button>`
+		);
 
 		eventMarker = new maplibregl.Marker({ color: '#6366f1' })
 			.setLngLat(targetCoords)
@@ -352,8 +434,16 @@
 						return { url: `${url}${separator}api_key=${apiKey}` };
 					}
 					const cleanUrl = url.replace(/[?&]api_key=[^&]+/, '');
-					const origin = typeof self !== 'undefined' && self.location ? self.location.origin : (typeof window !== 'undefined' ? window.location.origin : '');
-					const absoluteUrl = new URL(`/api/ola-proxy?url=${encodeURIComponent(cleanUrl)}`, origin).toString();
+					const origin =
+						typeof self !== 'undefined' && self.location
+							? self.location.origin
+							: typeof window !== 'undefined'
+								? window.location.origin
+								: '';
+					const absoluteUrl = new URL(
+						`/api/ola-proxy?url=${encodeURIComponent(cleanUrl)}`,
+						origin
+					).toString();
 					return {
 						url: absoluteUrl
 					};
@@ -412,7 +502,7 @@
 			mapCanvasContainer.removeEventListener('wheel', handleControlledWheel);
 		}
 		if (map) map.remove();
-		eventBanners.forEach(m => m.remove());
+		eventBanners.forEach((m) => m.remove());
 		eventBanners = [];
 	});
 
@@ -512,7 +602,7 @@
 				center: pos,
 				zoom: Math.max(currentZoom, isNavigating ? 19 : 19.5),
 				pitch: isNavigating ? 60 : 65,
-				bearing: isNavigating ? (currentHeading || 0) : 0,
+				bearing: isNavigating ? currentHeading || 0 : 0,
 				speed: 1.2,
 				curve: 1.42
 			});
@@ -529,17 +619,15 @@
 				type: 'geojson',
 				data: { type: 'FeatureCollection', features: [] }
 			});
-			map.addLayer(
-				{
-					id: 'user-accuracy-fill',
-					type: 'fill',
-					source: 'user-accuracy',
-					paint: {
-						'fill-color': '#3b82f6',
-						'fill-opacity': 0.12
-					}
+			map.addLayer({
+				id: 'user-accuracy-fill',
+				type: 'fill',
+				source: 'user-accuracy',
+				paint: {
+					'fill-color': '#3b82f6',
+					'fill-opacity': 0.12
 				}
-			);
+			});
 		}
 
 		function onPosition(pos) {
@@ -601,7 +689,7 @@
 			}
 
 			if (isNavigating) {
-				if(!isManualLocation) {
+				if (!isManualLocation) {
 					map.easeTo({
 						center: userPos,
 						pitch: 60,
@@ -609,8 +697,8 @@
 						bearing: currentHeading || heading || 0,
 						duration: 1000,
 						easing: (t) => t
-					})
-				};
+					});
+				}
 
 				if (currentDestination) {
 					const directDist = getDistance(userPos, currentDestination);
@@ -638,7 +726,10 @@
 			console.warn('GPS Error:', err.message);
 			gpsRetryCount++;
 			if (err.code === 1) {
-				dispatch('gps-error', { message: 'Location permission denied. Please allow location access in your browser settings and reload.' });
+				dispatch('gps-error', {
+					message:
+						'Location permission denied. Please allow location access in your browser settings and reload.'
+				});
 			} else if (err.code === 2 || err.code === 3) {
 				if (gpsRetryCount <= 3) {
 					setTimeout(() => {
@@ -657,16 +748,19 @@
 						});
 					}, 5000);
 				} else {
-					dispatch('gps-error', { message: 'Unable to get GPS position. Make sure location is enabled and you have a clear view of the sky.' });
+					dispatch('gps-error', {
+						message:
+							'Unable to get GPS position. Make sure location is enabled and you have a clear view of the sky.'
+					});
 				}
 			}
 		}
 
-		watchId = navigator.geolocation.watchPosition(
-			onPosition,
-			onError,
-			{ enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
-		);
+		watchId = navigator.geolocation.watchPosition(onPosition, onError, {
+			enableHighAccuracy: true,
+			maximumAge: 5000,
+			timeout: 30000
+		});
 	}
 
 	function getDistance(coord1, coord2) {
@@ -689,8 +783,7 @@
 		const λ1 = (from[0] * Math.PI) / 180;
 		const λ2 = (to[0] * Math.PI) / 180;
 		const y = Math.sin(λ2 - λ1) * Math.cos(φ2);
-		const x =
-			Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(λ2 - λ1);
+		const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(λ2 - λ1);
 		return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 	}
 
@@ -707,7 +800,7 @@
 		}
 		let distRemaining = minDist;
 		for (let i = closestIdx; i < pathCoords.length - 1; i++) {
-			distRemaining += getDistance(pathCoords[i], pathCoords[i+1]);
+			distRemaining += getDistance(pathCoords[i], pathCoords[i + 1]);
 		}
 		return distRemaining;
 	}
@@ -726,7 +819,7 @@
 		let targetIdx = closestIdx;
 		let accumulatedDist = 0;
 		for (let i = closestIdx; i < pathCoords.length - 1; i++) {
-			accumulatedDist += getDistance(pathCoords[i], pathCoords[i+1]);
+			accumulatedDist += getDistance(pathCoords[i], pathCoords[i + 1]);
 			targetIdx = i + 1;
 			if (accumulatedDist > 8) break;
 		}
@@ -851,11 +944,7 @@
 			if (map.getLayer('arrival-pulse-fill')) {
 				map.setPaintProperty('arrival-pulse-fill', 'circle-radius', 80 * p);
 				map.setPaintProperty('arrival-pulse-fill', 'circle-opacity', 0.45 * (1 - p));
-				map.setPaintProperty(
-					'arrival-pulse-fill',
-					'circle-stroke-opacity',
-					0.9 * (1 - p)
-				);
+				map.setPaintProperty('arrival-pulse-fill', 'circle-stroke-opacity', 0.9 * (1 - p));
 			}
 			if (p < 1) requestAnimationFrame(step);
 			else if (map.getSource('arrival-pulse')) {
@@ -1002,23 +1091,35 @@
 				'fill-extrusion-color': [
 					'match',
 					['get', 'name'],
-					'Block 1', BUILDING_COLORS['Block 1'],
-					'Block 3', BUILDING_COLORS['Block 3'],
-					'Block 4', BUILDING_COLORS['Block 4'],
-					'Block 5', BUILDING_COLORS['Block 5'],
-					'Block 6', BUILDING_COLORS['Block 6'],
-					'Open Auditorium', BUILDING_COLORS['Open Auditorium'],
+					'Block 1',
+					BUILDING_COLORS['Block 1'],
+					'Block 3',
+					BUILDING_COLORS['Block 3'],
+					'Block 4',
+					BUILDING_COLORS['Block 4'],
+					'Block 5',
+					BUILDING_COLORS['Block 5'],
+					'Block 6',
+					BUILDING_COLORS['Block 6'],
+					'Open Auditorium',
+					BUILDING_COLORS['Open Auditorium'],
 					'#475569'
 				],
 				'fill-extrusion-height': [
 					'match',
 					['get', 'name'],
-					'Block 1', BUILDING_HEIGHTS['Block 1'],
-					'Block 3', BUILDING_HEIGHTS['Block 3'],
-					'Block 4', BUILDING_HEIGHTS['Block 4'],
-					'Block 5', BUILDING_HEIGHTS['Block 5'],
-					'Block 6', BUILDING_HEIGHTS['Block 6'],
-					'Open Auditorium', BUILDING_HEIGHTS['Open Auditorium'],
+					'Block 1',
+					BUILDING_HEIGHTS['Block 1'],
+					'Block 3',
+					BUILDING_HEIGHTS['Block 3'],
+					'Block 4',
+					BUILDING_HEIGHTS['Block 4'],
+					'Block 5',
+					BUILDING_HEIGHTS['Block 5'],
+					'Block 6',
+					BUILDING_HEIGHTS['Block 6'],
+					'Open Auditorium',
+					BUILDING_HEIGHTS['Open Auditorium'],
 					30
 				],
 				'fill-extrusion-base': 0,
@@ -1065,6 +1166,9 @@
 			}
 		});
 
+		// Draw the unmapped parallel road between Block 3 and Block 4
+		loadUnmappedRoads();
+
 		const isMobile = window.innerWidth < 768;
 		map.addLayer({
 			id: 'campus-labels',
@@ -1088,12 +1192,16 @@
 		});
 
 		map.on('mousemove', (e) => {
-			const hover = map.queryRenderedFeatures(e.point, { layers: ['campus-fill', 'campus-buildings'] });
+			const hover = map.queryRenderedFeatures(e.point, {
+				layers: ['campus-fill', 'campus-buildings']
+			});
 			map.getCanvas().style.cursor = hover.length ? 'pointer' : '';
 		});
 
 		map.on('click', (e) => {
-			const features = map.queryRenderedFeatures(e.point, { layers: ['campus-fill', 'campus-buildings'] });
+			const features = map.queryRenderedFeatures(e.point, {
+				layers: ['campus-fill', 'campus-buildings']
+			});
 			if (!features.length) return;
 			const feature = features[0];
 			const name = feature.properties.name;
@@ -1137,6 +1245,112 @@
 				if (btn) btn.onclick = () => navigateTo(targetCoords, name);
 			}, 50);
 		});
+	}
+
+	// ─── Custom campus path layers ─────────────────────────────────────────────
+	function loadUnmappedRoads() {
+		if (!map) return;
+
+		// ── 1. Full corridor: Block 1 → 2 → 3 → 4 (soft grey walkway) ──────────
+		const corridorId = 'campus-walkway-corridor';
+		if (!map.getSource(corridorId)) {
+			map.addSource(corridorId, {
+				type: 'geojson',
+				data: {
+					type: 'Feature',
+					properties: { label: 'Block 1 – 4 Corridor' },
+					geometry: { type: 'LineString', coordinates: CAMPUS_WALKWAY_CORRIDOR }
+				}
+			});
+
+			// Subtle glow
+			map.addLayer({
+				id: `${corridorId}-glow`,
+				type: 'line',
+				source: corridorId,
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: {
+					'line-color': '#94a3b8',
+					'line-width': 10,
+					'line-opacity': 0.15,
+					'line-blur': 4
+				}
+			});
+
+			// Solid grey walkway line
+			map.addLayer({
+				id: `${corridorId}-line`,
+				type: 'line',
+				source: corridorId,
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: {
+					'line-color': '#94a3b8',
+					'line-width': 4,
+					'line-opacity': 0.6
+				}
+			});
+		}
+	}
+
+	/**
+	 * Given a route from the Directions API, check whether the origin/destination
+	 * pair spans the Block 3 ↔ Block 4 unmapped segment and, if so, splice in the
+	 * custom waypoints so the drawn polyline covers the missing road.
+	 *
+	 * @param {number[][]} coords   - Raw route coordinates from the API
+	 * @param {number[]}   end      - Final destination [lng, lat]
+	 * @param {string}     destName - Destination name (used for quick matching)
+	 * @returns {number[][]} Potentially augmented coordinate list
+	 */
+	function getClosestCorridorPoint(coord, corridor) {
+		let minDist = Infinity;
+		let closestIdx = 0;
+		for (let i = 0; i < corridor.length; i++) {
+			const d = getDistance(coord, corridor[i]);
+			if (d < minDist) {
+				minDist = d;
+				closestIdx = i;
+			}
+		}
+		return { dist: minDist, idx: closestIdx, coord: corridor[closestIdx] };
+	}
+
+	/**
+	 * Walks the surveyed corridor from wherever the API route drops off
+	 * to the actual destination, producing one seamless connected polyline.
+	 */
+	function stitchCorridorToDestination(apiCoords, dest, corridorPath) {
+		if (!apiCoords || !apiCoords.length || !corridorPath || !corridorPath.length) return apiCoords;
+
+		const lastApiPt = apiCoords[apiCoords.length - 1];
+		const startPoint = getClosestCorridorPoint(lastApiPt, corridorPath);
+		const endPoint = getClosestCorridorPoint(dest, corridorPath);
+
+		let subPath;
+		if (startPoint.idx <= endPoint.idx) {
+			subPath = corridorPath.slice(startPoint.idx, endPoint.idx + 1);
+		} else {
+			subPath = corridorPath.slice(endPoint.idx, startPoint.idx + 1).reverse();
+		}
+
+		const base = [...apiCoords];
+		if (
+			base.length > 0 &&
+			subPath.length > 0 &&
+			getDistance(base[base.length - 1], subPath[0]) < 25
+		) {
+			base.pop(); // remove redundant point at handoff
+		}
+
+		const stitched = [...base, ...subPath];
+		if (getDistance(stitched[stitched.length - 1], dest) > 2) {
+			stitched.push(dest);
+		}
+		return stitched;
+	}
+
+	function injectUnmappedSegmentIfNeeded(coords, end, destName = '') {
+		return coords;
 	}
 
 	function createThreeCustomLayer() {
@@ -1201,7 +1415,8 @@
 			for (const event of events) {
 				if (event.date < today) continue;
 
-				const coords = event.location?.coordinates ||
+				const coords =
+					event.location?.coordinates ||
 					(event.longitude != null && event.latitude != null
 						? [Number(event.longitude), Number(event.latitude)]
 						: null);
@@ -1338,10 +1553,7 @@
 			const scale = MODEL_SCALES[name] || 0.22;
 
 			const altitude = (feature.properties?.height || BUILDING_HEIGHTS[name] || 30) * 1.12;
-			const mercator = MercatorCoordinate.fromLngLat(
-				{lng: center[0], lat: center[1]},
-				altitude
-			);
+			const mercator = MercatorCoordinate.fromLngLat({ lng: center[0], lat: center[1] }, altitude);
 			const meterScale = mercator.meterInMercatorCoordinateUnits();
 			clone.scale.setScalar((scale / maxDimension) * meterScale);
 
@@ -1370,7 +1582,7 @@
 				result |= (b & 0x1f) << shift;
 				shift += 5;
 			} while (b >= 0x20);
-			const dlat = ((result & 1) ? ~(result >> 1) : (result >> 1));
+			const dlat = result & 1 ? ~(result >> 1) : result >> 1;
 			lat += dlat;
 
 			shift = 0;
@@ -1380,7 +1592,7 @@
 				result |= (b & 0x1f) << shift;
 				shift += 5;
 			} while (b >= 0x20);
-			const dlng = ((result & 1) ? ~(result >> 1) : (result >> 1));
+			const dlng = result & 1 ? ~(result >> 1) : result >> 1;
 			lng += dlng;
 
 			array.push([lng * 1e-5, lat * 1e-5]);
@@ -1391,31 +1603,74 @@
 	async function getRoute(start, end, fitToRoute = false, destinationName = '') {
 		if (!map || !map.getStyle()) return;
 		try {
-			let targetEnd = end;
-			let isBlock3Override = false;
-
 			const lowerName = (destinationName || '').toLowerCase();
-			const isNearBlock3 = end && Math.abs(end[0] - 77.4388) < 0.00015 && Math.abs(end[1] - 12.8622) < 0.00015;
 
-			if (
+			// Full connected corridor path from Block 1 -> Block 2 -> Block 3 -> Block 4 -> Road Entry
+			const fullCorridorPath = [...CAMPUS_WALKWAY_CORRIDOR, ...UNMAPPED_ROAD_B3_B4.slice(1)];
+
+			const startCorridor = getClosestCorridorPoint(start, fullCorridorPath);
+			const endCorridor = getClosestCorridorPoint(end, fullCorridorPath);
+
+			const isCorridorDest =
+				lowerName.includes('block 1') ||
+				lowerName.includes('block 2') ||
 				lowerName.includes('block 3') ||
-				lowerName.includes('electric') ||
-				lowerName.includes('caps') ||
+				lowerName.includes('block 4') ||
 				lowerName.includes('health') ||
-				isNearBlock3
-			) {
-				targetEnd = [77.4388, 12.86215];
-				isBlock3Override = true;
+				lowerName.includes('caps') ||
+				lowerName.includes('electric') ||
+				lowerName.includes('student center') ||
+				endCorridor.dist < 50;
+
+			// DIRECT CORRIDOR ROUTING:
+			// If user is near the corridor (< 70m) and destination is on the corridor (Block 1 - 4),
+			// directly route straight along the corridor walkway without detour!
+			if (startCorridor.dist < 70 && isCorridorDest) {
+				let subPath;
+				if (startCorridor.idx <= endCorridor.idx) {
+					subPath = fullCorridorPath.slice(startCorridor.idx, endCorridor.idx + 1);
+				} else {
+					subPath = fullCorridorPath.slice(endCorridor.idx, startCorridor.idx + 1).reverse();
+				}
+
+				const directCoords = [start];
+				for (const pt of subPath) {
+					if (getDistance(directCoords[directCoords.length - 1], pt) > 3) {
+						directCoords.push(pt);
+					}
+				}
+				if (getDistance(directCoords[directCoords.length - 1], end) > 3) {
+					directCoords.push(end);
+				}
+
+				setCachedRoute(start, end, directCoords);
+				drawRoute(directCoords, fitToRoute);
+				return;
+			}
+
+			// For external start positions approaching the corridor:
+			let targetEnd = end;
+			let isCorridorOverride = false;
+			let originalEnd = end;
+
+			if (isCorridorDest) {
+				// Pick the closest corridor entry to the start position
+				const distToNorth = getDistance(start, fullCorridorPath[0]);
+				const distToSouth = getDistance(start, [77.4388, 12.86215]);
+
+				if (distToNorth <= distToSouth) {
+					targetEnd = fullCorridorPath[0]; // Enter from Block 1 side
+				} else {
+					targetEnd = [77.4388, 12.86215]; // Enter from South road side
+				}
+				isCorridorOverride = true;
 			}
 
 			const cachedRoute = getCachedRoute(start, targetEnd);
 			if (cachedRoute) {
-				const finalCoords = [...cachedRoute];
-				if (isBlock3Override) {
-					const lastPoint = finalCoords[finalCoords.length - 1];
-					if (Math.abs(lastPoint[0] - 77.4388) > 0.0001 || Math.abs(lastPoint[1] - 12.8622) > 0.0001) {
-						finalCoords.push([77.4388, 12.8622]);
-					}
+				let finalCoords = [...cachedRoute];
+				if (isCorridorOverride) {
+					finalCoords = stitchCorridorToDestination(finalCoords, originalEnd, fullCorridorPath);
 				}
 				drawRoute(finalCoords, fitToRoute);
 				return;
@@ -1426,9 +1681,7 @@
 				const url = `${DIRECTIONS_ENDPOINT}?origin=${start[1]},${start[0]}&destination=${targetEnd[1]},${targetEnd[0]}&mode=walking&steps=true&overview=full&alternatives=false&api_key=${CONFIG.OLA_MAPS_API_KEY}`;
 				res = await fetch(url, {
 					method: 'POST',
-					headers: {
-						'Content-Type': 'application/json'
-					},
+					headers: { 'Content-Type': 'application/json' },
 					body: '{}'
 				});
 			} else {
@@ -1436,9 +1689,7 @@
 				const proxyUrl = `/api/ola-proxy?url=${encodeURIComponent(url)}`;
 				res = await fetch(proxyUrl, {
 					method: 'POST',
-					headers: {
-						'Content-Type': 'application/json'
-					},
+					headers: { 'Content-Type': 'application/json' },
 					body: '{}'
 				});
 			}
@@ -1460,21 +1711,18 @@
 				return;
 			}
 
-			if (isBlock3Override) {
-				rawCoords.push([77.4388, 12.8622]);
-			}
-
-			if (end && Array.isArray(end) && end.length >= 2) {
-				const lastPoint = rawCoords[rawCoords.length - 1];
-				const isDifferent =
-					Math.abs(lastPoint[0] - end[0]) > 0.000001 || Math.abs(lastPoint[1] - end[1]) > 0.000001;
-
-				if (isDifferent) {
-					rawCoords.push(end);
+			if (isCorridorOverride) {
+				rawCoords = stitchCorridorToDestination(rawCoords, originalEnd, fullCorridorPath);
+			} else {
+				if (end && Array.isArray(end) && end.length >= 2) {
+					const lastPt = rawCoords[rawCoords.length - 1];
+					const isDiff =
+						Math.abs(lastPt[0] - end[0]) > 0.000001 || Math.abs(lastPt[1] - end[1]) > 0.000001;
+					if (isDiff) rawCoords.push(end);
 				}
 			}
 
-			setCachedRoute(start, end, rawCoords);
+			setCachedRoute(start, targetEnd, rawCoords);
 			drawRoute(rawCoords, fitToRoute);
 		} catch (err) {
 			console.error(err);
@@ -1574,23 +1822,33 @@
 	}
 
 	function fitRouteBounds(coordinates) {
-		let n = -90, s = 90, e = -180, w = 180;
-		coordinates.forEach(p => {
+		let n = -90,
+			s = 90,
+			e = -180,
+			w = 180;
+		coordinates.forEach((p) => {
 			n = Math.max(n, p[1]);
 			s = Math.min(s, p[1]);
 			e = Math.max(e, p[0]);
 			w = Math.min(w, p[0]);
 		});
 
-		const padding = window.innerWidth < 769
-			? { top: 120, bottom: 180, left: 40, right: 40 }
-			: { top: 100, bottom: 100, left: 80, right: 430 };
+		const padding =
+			window.innerWidth < 769
+				? { top: 120, bottom: 180, left: 40, right: 40 }
+				: { top: 100, bottom: 100, left: 80, right: 430 };
 
-		map.fitBounds([[w, s], [e, n]], {
-			padding,
-			duration: 1500,
-			maxZoom: 19
-		});
+		map.fitBounds(
+			[
+				[w, s],
+				[e, n]
+			],
+			{
+				padding,
+				duration: 1500,
+				maxZoom: 19
+			}
+		);
 	}
 
 	function clearRouteConnector() {
@@ -1627,7 +1885,7 @@
 	</button>
 {/if}
 
-	{#if showNavOverlay}
+{#if showNavOverlay}
 	<div class="nav-overlay" aria-live="polite">
 		<div class="nav-overlay-inner">
 			<div class="nav-overlay-top">
@@ -1639,7 +1897,9 @@
 			</div>
 			<div class="nav-overlay-stats">
 				<div class="nav-overlay-stat">
-					<span class="nav-overlay-stat-value">{distanceRemaining != null ? `${distanceRemaining}` : '--'}</span>
+					<span class="nav-overlay-stat-value"
+						>{distanceRemaining != null ? `${distanceRemaining}` : '--'}</span
+					>
 					<span class="nav-overlay-stat-label">m</span>
 				</div>
 				<div class="nav-overlay-divider"></div>
@@ -1995,7 +2255,9 @@
 		font-size: 12px;
 		font-weight: 700;
 		white-space: nowrap;
-		box-shadow: 0 4px 16px rgba(124, 58, 237, 0.45), 0 0 0 2px rgba(255,255,255,0.15);
+		box-shadow:
+			0 4px 16px rgba(124, 58, 237, 0.45),
+			0 0 0 2px rgba(255, 255, 255, 0.15);
 		backdrop-filter: blur(4px);
 		letter-spacing: 0.2px;
 		position: relative;
@@ -2028,13 +2290,17 @@
 		height: 80px;
 		border-radius: 14px;
 		overflow: hidden;
-		box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25), 0 0 0 2px rgba(255,255,255,0.2);
+		box-shadow:
+			0 6px 24px rgba(0, 0, 0, 0.25),
+			0 0 0 2px rgba(255, 255, 255, 0.2);
 		transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 	}
 
 	:global(.event-poster-banner:hover) {
 		transform: scale(1.15);
-		box-shadow: 0 10px 35px rgba(0, 0, 0, 0.35), 0 0 0 3px rgba(255,255,255,0.3);
+		box-shadow:
+			0 10px 35px rgba(0, 0, 0, 0.35),
+			0 0 0 3px rgba(255, 255, 255, 0.3);
 	}
 
 	:global(.event-poster-img) {
@@ -2072,7 +2338,14 @@
 	}
 
 	@keyframes bannerPulse {
-		0%, 100% { opacity: 1; transform: scale(1); }
-		50% { opacity: 0.5; transform: scale(0.8); }
+		0%,
+		100% {
+			opacity: 1;
+			transform: scale(1);
+		}
+		50% {
+			opacity: 0.5;
+			transform: scale(0.8);
+		}
 	}
 </style>

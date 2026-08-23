@@ -12,10 +12,18 @@ const COLLECTION_NAME = 'events';
 const EVENTS_CACHE_KEY = 'events';
 const EVENT_CACHE_PREFIX = 'event:';
 
-let clientPromise;
-let redisClient;
-let redisClientPromise;
-let lastMongoErrorMessage = '';
+// ─── Connection Pool Singletons ──────────────────────────────────────────────
+let globalMongoClient = null;
+let globalMongoDb = null;
+let mongoConnectingPromise = null;
+
+let globalRedisClient = null;
+let redisConnectingPromise = null;
+let redisAvailable = null; // null = unknown, true = connected, false = failed
+let lastRedisErrorLog = 0;
+
+let mongoHeartbeatInterval = null;
+let redisHeartbeatInterval = null;
 
 function maskConnectionUrl(url) {
 	try {
@@ -29,24 +37,8 @@ function maskConnectionUrl(url) {
 	}
 }
 
-let hasLoggedMongoUri = false;
-
 function getMongoUri() {
-	const uri = env.MONGODB_URI || process.env.MONGODB_URI || process.env.MONGO_URI;
-	if (!uri) {
-		if (!hasLoggedMongoUri) {
-			console.warn('MongoDB URI is not configured. Set MONGODB_URI or MONGO_URI to enable MongoDB.');
-			console.debug('Available env keys:', Object.keys(process.env).filter((k) => k.toUpperCase().includes('MONGO') || k.toUpperCase().includes('DB')).join(', '));
-			hasLoggedMongoUri = true;
-		}
-		return null;
-	}
-
-	if (!hasLoggedMongoUri) {
-		console.info('Using MongoDB URI from environment:', maskConnectionUrl(uri));
-		hasLoggedMongoUri = true;
-	}
-	return uri;
+	return env.MONGODB_URI || process.env.MONGODB_URI || process.env.MONGO_URI || null;
 }
 
 function getDatabaseName(uri) {
@@ -59,108 +51,186 @@ function getDatabaseName(uri) {
 	}
 }
 
-export async function getRedisClient() {
-	if (redisClient) return redisClient;
-
-	if (!redisClientPromise) {
-		redisClientPromise = (async () => {
-			const url = env.REDIS_URL
-				? env.REDIS_URL
-				: env.REDIS_HOST
-					? env.REDIS_PASSWORD
-						? `redis://:${env.REDIS_PASSWORD}@${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
-						: `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
-				: 'redis://localhost:6379';
-
-			if (!env.REDIS_URL && !env.REDIS_HOST) {
-				console.warn('Redis connection settings not provided. Falling back to default localhost:6379.');
-				console.warn('process.env.REDIS_HOST:', process.env.REDIS_HOST);
-				console.warn('process.env.REDIS_PORT:', process.env.REDIS_PORT);
-				console.warn('process.env.REDIS_PASSWORD:', process.env.REDIS_PASSWORD);
-			} else {
-				console.info('Connecting to Redis at', maskConnectionUrl(url));
-			}
-
-			const client = createClient({ url });
-			client.on('error', (err) => console.error('Redis Client Error', err));
-			client.on('connect', () => console.info('Redis client connected successfully'));
-			
-			try {
-				await client.connect();
-				redisClient = client;
-				return client;
-			} catch (error) {
-				console.error('Redis connection failed:', error, 'Connection URL:', maskConnectionUrl(url));
-				redisClientPromise = null;
-				throw error;
-			}
-		})();
+// ─── MongoDB Pool Manager with Persistent Keep-Alive ─────────────────────────
+async function getMongoDb() {
+	if (globalMongoDb && globalMongoClient) {
+		return globalMongoDb;
 	}
-	return redisClientPromise;
+
+	const uri = getMongoUri();
+	if (!uri) {
+		return null;
+	}
+
+	if (mongoConnectingPromise) {
+		return mongoConnectingPromise;
+	}
+
+	mongoConnectingPromise = (async () => {
+		try {
+			console.info('[MongoDB] Initializing persistent connection pool:', maskConnectionUrl(uri));
+
+			const client = new MongoClient(uri, {
+				directConnection: env.MONGODB_DIRECT_CONNECTION !== 'false',
+				tls: env.MONGODB_TLS === 'true',
+				// Connection Pool Configuration
+				minPoolSize: 2,          // Keep at least 2 connections always alive and hot
+				maxPoolSize: 20,         // Scale up to 20 concurrent connections on high load
+				maxIdleTimeMS: 60000,    // Recycle idle connections after 60s
+				serverSelectionTimeoutMS: 5000,
+				connectTimeoutMS: 10000,
+				socketTimeoutMS: 45000,
+				heartbeatFrequencyMS: 10000, // MongoDB driver pings server every 10s
+				retryWrites: true,
+				retryReads: true
+			});
+
+			await client.connect();
+
+			const dbName = getDatabaseName(uri);
+			const db = client.db(dbName);
+
+			globalMongoClient = client;
+			globalMongoDb = db;
+			console.info(`[MongoDB] Connected successfully to database: "${dbName}"`);
+
+			// Setup keep-alive ping interval to prevent cloud NAT / firewall drops during zero load
+			if (!mongoHeartbeatInterval) {
+				mongoHeartbeatInterval = setInterval(async () => {
+					if (globalMongoClient && globalMongoDb) {
+						try {
+							await globalMongoDb.command({ ping: 1 });
+						} catch (err) {
+							console.warn('[MongoDB KeepAlive] Ping failed, attempting pool self-heal:', err?.message || err);
+							globalMongoDb = null;
+							globalMongoClient = null;
+						}
+					}
+				}, 45000); // Ping every 45 seconds
+				if (typeof mongoHeartbeatInterval.unref === 'function') {
+					mongoHeartbeatInterval.unref();
+				}
+			}
+
+			return db;
+		} catch (error) {
+			console.error('[MongoDB] Connection pool initialization failed:', error?.message || error);
+			globalMongoClient = null;
+			globalMongoDb = null;
+			return null;
+		} finally {
+			mongoConnectingPromise = null;
+		}
+	})();
+
+	return mongoConnectingPromise;
 }
 
 async function getEventsCollection() {
-	const uri = getMongoUri();
-	if (!uri) {
-		console.warn('Skipping MongoDB events collection because MONGODB_URI is missing.');
-		return null;
-	}
-
-	if (!clientPromise) {
-		console.info('Connecting to MongoDB using', maskConnectionUrl(uri));
-		const client = new MongoClient(uri, {
-			directConnection: env.MONGODB_DIRECT_CONNECTION !== 'false',
-			tls: env.MONGODB_TLS === 'true',
-			maxPoolSize: 5,
-			connectTimeoutMS: 5000,
-			serverSelectionTimeoutMS: 5000
-		});
-		clientPromise = client.connect().catch((error) => {
-			clientPromise = null;
-			console.error('MongoDB connection failed:', error);
-			throw error;
-		});
-	}
-
-	const client = await clientPromise;
-	return client.db(getDatabaseName(uri)).collection(COLLECTION_NAME);
+	const db = await getMongoDb();
+	return db ? db.collection(COLLECTION_NAME) : null;
 }
 
 async function getAdminsCollection() {
-	const uri = getMongoUri();
-	if (!uri) {
-		console.warn('Skipping MongoDB admins collection because MONGODB_URI is missing.');
+	const db = await getMongoDb();
+	return db ? db.collection('admins') : null;
+}
+
+// ─── Redis Pool Manager with Persistent Keep-Alive & Circuit Breaker ─────────
+export async function getRedisClient() {
+	if (globalRedisClient && globalRedisClient.isOpen) {
+		return globalRedisClient;
+	}
+
+	// If recently failed, avoid blocking incoming requests and retry smoothly
+	if (redisAvailable === false && Date.now() - lastRedisErrorLog < 10000) {
 		return null;
 	}
 
-	if (!clientPromise) {
-		console.info('Connecting to MongoDB using', maskConnectionUrl(uri));
-		const client = new MongoClient(uri, {
-			directConnection: env.MONGODB_DIRECT_CONNECTION !== 'false',
-			tls: env.MONGODB_TLS === 'true',
-			maxPoolSize: 5,
-			connectTimeoutMS: 5000,
-			serverSelectionTimeoutMS: 5000
-		});
-		clientPromise = client.connect().catch((error) => {
-			clientPromise = null;
-			console.error('MongoDB connection failed:', error);
-			throw error;
-		});
+	if (redisConnectingPromise) {
+		return redisConnectingPromise;
 	}
 
-	const client = await clientPromise;
-	return client.db(getDatabaseName(uri)).collection('admins');
+	redisConnectingPromise = (async () => {
+		const url = env.REDIS_URL
+			? env.REDIS_URL
+			: env.REDIS_HOST
+				? env.REDIS_PASSWORD
+					? `redis://:${env.REDIS_PASSWORD}@${env.REDIS_HOST}:${env.REDIS_PORT || 6379}`
+					: `redis://${process.env.REDIS_HOST}:${process.env.REDIS_PORT || 6379}`
+			: 'redis://localhost:6379';
+
+		const client = createClient({
+			url,
+			socket: {
+				connectTimeout: 4000,
+				keepAlive: 15000, // TCP Keep-Alive every 15s to keep connections alive across days
+				noDelay: true,
+				reconnectStrategy: (retries) => {
+					// Exponential backoff capped at 5 seconds; never stop reconnecting
+					return Math.min(retries * 500, 5000);
+				}
+			}
+		});
+
+		client.on('error', (err) => {
+			const now = Date.now();
+			if (now - lastRedisErrorLog > 30000) {
+				console.warn('[Redis] Connection warning (using fallback):', err?.message || err);
+				lastRedisErrorLog = now;
+			}
+			redisAvailable = false;
+		});
+
+		client.on('connect', () => {
+			console.info('[Redis] Connected successfully');
+			redisAvailable = true;
+		});
+
+		client.on('reconnecting', () => {
+			// Quietly reconnecting in background
+		});
+
+		try {
+			await client.connect();
+			globalRedisClient = client;
+			redisAvailable = true;
+
+			// Setup keep-alive ping interval to prevent idle timeouts over days
+			if (!redisHeartbeatInterval) {
+				redisHeartbeatInterval = setInterval(async () => {
+					if (globalRedisClient && globalRedisClient.isOpen) {
+						try {
+							await globalRedisClient.ping();
+						} catch (pingErr) {
+							console.warn('[Redis KeepAlive] Heartbeat ping failed:', pingErr?.message || pingErr);
+						}
+					}
+				}, 30000); // Ping every 30 seconds
+				if (typeof redisHeartbeatInterval.unref === 'function') {
+					redisHeartbeatInterval.unref();
+				}
+			}
+
+			return client;
+		} catch (error) {
+			const now = Date.now();
+			if (now - lastRedisErrorLog > 30000) {
+				console.warn('[Redis] Not available, falling back to database/direct storage.');
+				lastRedisErrorLog = now;
+			}
+			redisAvailable = false;
+			globalRedisClient = null;
+			return null;
+		} finally {
+			redisConnectingPromise = null;
+		}
+	})();
+
+	return redisConnectingPromise;
 }
 
-function logMongoFallback(operation, error) {
-	const message = error?.message ?? String(error);
-	if (message === lastMongoErrorMessage) return;
-
-	lastMongoErrorMessage = message;
-	console.error(`${operation}; using Redis cache: ${message}`);
-}
-
+// ─── Data Access & Helpers ───────────────────────────────────────────────────
 function normalizeEvent(event) {
 	if (!event) return null;
 	const { _id, ...rest } = event;
@@ -170,10 +240,14 @@ function normalizeEvent(event) {
 export async function getEvents() {
 	try {
 		const redis = await getRedisClient();
-		if (redis) {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			if (cached) {
-				return JSON.parse(cached);
+		if (redis && redis.isOpen) {
+			try {
+				const cached = await redis.get(EVENTS_CACHE_KEY);
+				if (cached) {
+					return JSON.parse(cached);
+				}
+			} catch (e) {
+				// Redis read error; proceed to MongoDB
 			}
 		}
 
@@ -186,12 +260,16 @@ export async function getEvents() {
 			list = eventsData;
 		}
 
-		if (redis) {
-			await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+		if (redis && redis.isOpen) {
+			try {
+				await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+			} catch (e) {
+				// Non-fatal cache write failure
+			}
 		}
 		return list;
 	} catch (error) {
-		logMongoFallback('Error reading events', error);
+		console.warn('Error reading events:', error?.message || error);
 		return eventsData;
 	}
 }
@@ -199,9 +277,13 @@ export async function getEvents() {
 export async function getEventById(id) {
 	try {
 		const redis = await getRedisClient();
-		const cached = await redis.get(`${EVENT_CACHE_PREFIX}${id}`);
-		if (cached) {
-			return JSON.parse(cached);
+		if (redis && redis.isOpen) {
+			try {
+				const cached = await redis.get(`${EVENT_CACHE_PREFIX}${id}`);
+				if (cached) {
+					return JSON.parse(cached);
+				}
+			} catch (e) {}
 		}
 
 		const collection = await getEventsCollection();
@@ -210,12 +292,14 @@ export async function getEventById(id) {
 		}
 
 		const event = normalizeEvent(await collection.findOne({ id }));
-		if (event) {
-			await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(event), { EX: 3600 });
+		if (event && redis && redis.isOpen) {
+			try {
+				await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(event), { EX: 3600 });
+			} catch (e) {}
 		}
 		return event;
 	} catch (error) {
-		logMongoFallback('Error reading event', error);
+		console.warn('Error reading event by id:', error?.message || error);
 		return null;
 	}
 }
@@ -234,18 +318,28 @@ export async function createEvent(eventData) {
 
 		if (collection) {
 			await collection.insertOne(newEvent);
-			await redis.del(EVENTS_CACHE_KEY);
+			if (redis && redis.isOpen) {
+				try { await redis.del(EVENTS_CACHE_KEY); } catch (e) {}
+			}
 		} else {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			const list = cached ? JSON.parse(cached) : [];
-			list.unshift(newEvent);
-			await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+			if (redis && redis.isOpen) {
+				try {
+					const cached = await redis.get(EVENTS_CACHE_KEY);
+					const list = cached ? JSON.parse(cached) : [];
+					list.unshift(newEvent);
+					await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+				} catch (e) {}
+			}
 		}
 
-		await redis.set(`${EVENT_CACHE_PREFIX}${newEvent.id}`, JSON.stringify(newEvent), { EX: 3600 });
+		if (redis && redis.isOpen) {
+			try {
+				await redis.set(`${EVENT_CACHE_PREFIX}${newEvent.id}`, JSON.stringify(newEvent), { EX: 3600 });
+			} catch (e) {}
+		}
 		return newEvent;
 	} catch (error) {
-		logMongoFallback('Error creating event', error);
+		console.error('Error creating event:', error?.message || error);
 		return null;
 	}
 }
@@ -272,23 +366,31 @@ export async function updateEvent(id, eventData) {
 			if (!doc) return null;
 			updated = normalizeEvent(doc);
 		} else {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			const list = cached ? JSON.parse(cached) : [];
-			const index = list.findIndex((event) => event.id === id);
-			if (index === -1) return null;
-			list[index] = update;
-			await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+			if (redis && redis.isOpen) {
+				try {
+					const cached = await redis.get(EVENTS_CACHE_KEY);
+					const list = cached ? JSON.parse(cached) : [];
+					const index = list.findIndex((event) => event.id === id);
+					if (index === -1) return null;
+					list[index] = update;
+					await redis.set(EVENTS_CACHE_KEY, JSON.stringify(list), { EX: 3600 });
+				} catch (e) {}
+			}
 			updated = update;
 		}
 
-		await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(update), { EX: 3600 });
-		if (collection) {
-			await redis.del(EVENTS_CACHE_KEY);
+		if (redis && redis.isOpen) {
+			try {
+				await redis.set(`${EVENT_CACHE_PREFIX}${id}`, JSON.stringify(update), { EX: 3600 });
+				if (collection) {
+					await redis.del(EVENTS_CACHE_KEY);
+				}
+			} catch (e) {}
 		}
 
 		return updated;
 	} catch (error) {
-		logMongoFallback('Error updating event', error);
+		console.error('Error updating event:', error?.message || error);
 		return null;
 	}
 }
@@ -302,21 +404,29 @@ export async function deleteEvent(id) {
 		if (collection) {
 			const result = await collection.deleteOne({ id });
 			deleted = result.deletedCount > 0;
-			await redis.del(EVENTS_CACHE_KEY);
+			if (redis && redis.isOpen) {
+				try { await redis.del(EVENTS_CACHE_KEY); } catch (e) {}
+			}
 		} else {
-			const cached = await redis.get(EVENTS_CACHE_KEY);
-			const list = cached ? JSON.parse(cached) : [];
-			const filtered = list.filter((event) => event.id !== id);
-			deleted = filtered.length !== list.length;
-			if (deleted) {
-				await redis.set(EVENTS_CACHE_KEY, JSON.stringify(filtered), { EX: 3600 });
+			if (redis && redis.isOpen) {
+				try {
+					const cached = await redis.get(EVENTS_CACHE_KEY);
+					const list = cached ? JSON.parse(cached) : [];
+					const filtered = list.filter((event) => event.id !== id);
+					deleted = filtered.length !== list.length;
+					if (deleted) {
+						await redis.set(EVENTS_CACHE_KEY, JSON.stringify(filtered), { EX: 3600 });
+					}
+				} catch (e) {}
 			}
 		}
 
-		await redis.del(`${EVENT_CACHE_PREFIX}${id}`);
+		if (redis && redis.isOpen) {
+			try { await redis.del(`${EVENT_CACHE_PREFIX}${id}`); } catch (e) {}
+		}
 		return deleted;
 	} catch (error) {
-		logMongoFallback('Error deleting event', error);
+		console.error('Error deleting event:', error?.message || error);
 		return false;
 	}
 }
@@ -370,7 +480,7 @@ export async function getUsers() {
 			return rest;
 		});
 	} catch (error) {
-		console.error('Error getting users:', error);
+		console.error('Error getting users:', error?.message || error);
 		return [];
 	}
 }
@@ -396,7 +506,7 @@ export async function createUser(userData) {
 		const { password, ...userWithoutPassword } = newUser;
 		return userWithoutPassword;
 	} catch (error) {
-		console.error('Error creating user:', error);
+		console.error('Error creating user:', error?.message || error);
 		throw error;
 	}
 }
@@ -419,7 +529,7 @@ export async function updateUser(username, userData) {
 		await collection.updateOne({ username }, { $set: updateData });
 		return { username, role: userData.role, isActive: userData.isActive };
 	} catch (error) {
-		console.error('Error updating user:', error);
+		console.error('Error updating user:', error?.message || error);
 		throw error;
 	}
 }
@@ -432,7 +542,7 @@ export async function deleteUser(username) {
 		const result = await collection.deleteOne({ username });
 		return result.deletedCount > 0;
 	} catch (error) {
-		console.error('Error deleting user:', error);
+		console.error('Error deleting user:', error?.message || error);
 		throw error;
 	}
 }
@@ -457,7 +567,7 @@ export async function initializeAdmin() {
 			console.log('Default admin user created.');
 		}
 	} catch (error) {
-		console.error('Error initializing admin:', error);
+		console.error('Error initializing admin:', error?.message || error);
 	}
 }
 
@@ -478,7 +588,7 @@ export async function verifyAdminFromDB(username, password) {
 		}
 		return null;
 	} catch (error) {
-		console.error('Error verifying admin:', error);
+		console.error('Error verifying admin:', error?.message || error);
 		return null;
 	}
 }
