@@ -12,30 +12,20 @@ build:
   image: docker:24
 
   services:
-    - name: docker:24-dind
-      command: ["--tls=false"]
-
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
+    - docker:24-dind
 
   before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
-    - docker buildx rm campus-builder || true
-    - docker buildx create --name campus-builder --driver docker-container --use --bootstrap
-    - docker buildx inspect --bootstrap
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - docker buildx create --use
 
   script:
     - |
       docker buildx build \
-        --builder campus-builder \
         --platform linux/amd64,linux/arm64 \
-        --tag "$IMAGE_NAME:$IMAGE_TAG" \
-        --push \
-        .
-
-  after_script:
-    - docker buildx rm campus-builder || true
+        --build-arg VITE_MAPBOX_TOKEN="$VITE_MAPBOX_TOKEN" \
+        --provenance=false \
+        -t "$IMAGE_NAME:$IMAGE_TAG" \
+        --push .
 
   only:
     - main
