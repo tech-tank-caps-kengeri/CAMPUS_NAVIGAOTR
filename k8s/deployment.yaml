@@ -29,8 +29,6 @@ spec:
         prometheus.io/port: "3000"
         prometheus.io/path: "/metrics"
         observability.gitlab.com/enabled: "true"
-
-      annotations:
         secrets.infisical.com/auto-reload: "true"
 
     spec:
@@ -40,7 +38,7 @@ spec:
       containers:
         - name: campus-navigator
 
-          image: registry.gitlab.com/campus-navigator/campus-navigator:latest
+          image: registry.gitlab.com/techtank.capskengeri-group/Campus-Navigator-campus:latest
           imagePullPolicy: Always
 
           env:
