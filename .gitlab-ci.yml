@@ -3,8 +3,8 @@ stages:
   - deploy
 
 variables:
-  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
-  IMAGE_NAME: registry.gitlab.com/campus-navigator/campus-navigator
+  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  IMAGE_NAME: $CI_REGISTRY_IMAGE
 
 build:
   stage: build
@@ -24,7 +24,7 @@ build:
         --platform linux/amd64,linux/arm64 \
         --build-arg VITE_MAPBOX_TOKEN="$VITE_MAPBOX_TOKEN" \
         --provenance=false \
-        -t "$IMAGE_NAME:$IMAGE_TAG" \
+        -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" \
         --push .
 
   only:
@@ -37,7 +37,7 @@ deploy:
     - shell
 
   script:
-    - kubectl set image deployment/campus-navigator campus-navigator="$IMAGE_NAME:$IMAGE_TAG" -n campus-navigator
+    - kubectl set image deployment/campus-navigator campus-navigator="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" -n campus-navigator
 
   only:
     - main
