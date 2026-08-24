@@ -24,6 +24,11 @@ spec:
     metadata:
       labels:
         app: campus-navigator
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: "/metrics"
+        observability.gitlab.com/enabled: "true"
 
       annotations:
         secrets.infisical.com/auto-reload: "true"
@@ -38,6 +43,11 @@ spec:
           image: registry.gitlab.com/campus-navigator/campus-navigator:latest
           imagePullPolicy: Always
 
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://otel-collector.observability.svc.cluster.local:4317"
+            - name: OTEL_SERVICE_NAME
+              value: "campus-navigator"
           ports:
             - containerPort: 3000
 
