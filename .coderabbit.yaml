@@ -1,0 +1,13 @@
+language: en-US
+tone: concise
+early_access: false
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+path_instructions:
+  - path: "**/*"
+    instructions: "Review for bugs, security, and alignment with ClickUp task linked in MR description (e.g., CU-xxx). If MR title contains 'Draft:', give light review only."
