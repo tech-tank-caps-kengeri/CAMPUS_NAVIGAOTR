@@ -1203,7 +1203,26 @@
 				layers: ['campus-fill', 'campus-buildings']
 			});
 			if (!features.length) return;
-			const feature = features[0];
+
+			// Filter out disabled features (ponds that overlap buildings)
+			const active = features.filter((f) => !f.properties.disabled);
+			if (!active.length) return;
+
+			// Prefer major buildings (color: red) over small amenities when overlapping
+			const MAJOR_BUILDINGS = [
+				'Block 1',
+				'Block 2',
+				'Block 3',
+				'Block 4',
+				'Block 5',
+				'Block 6',
+				'Devdan Block',
+				'Architecture Block',
+				'PU College'
+			];
+			const major = active.find((f) => MAJOR_BUILDINGS.includes(f.properties.name));
+			const feature = major || active[0];
+
 			const name = feature.properties.name;
 			if (!name) return;
 

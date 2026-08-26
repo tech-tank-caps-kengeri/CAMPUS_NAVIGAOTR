@@ -2118,6 +2118,7 @@
       "properties": {
         "id": 16,
         "name": "Pond 1",
+        "disabled": true,
         "destination": []
       }
     },
@@ -2178,6 +2179,7 @@
       "properties": {
         "id": 17,
         "name": "Pond 2",
+        "disabled": true,
         "destination": []
       }
     },
