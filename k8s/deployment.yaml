@@ -41,19 +41,32 @@ spec:
           image: registry.gitlab.com/techtank.capskengeri-group/Campus-Navigator-campus:latest
           imagePullPolicy: Always
 
-          env:
-            - name: NODE_OPTIONS
-              value: "-r ./tracing.js"
-            - name: OTEL_EXPORTER_OTLP_ENDPOINT
-              value: "http://otel-collector.observability.svc.cluster.local:4317"
-            - name: OTEL_SERVICE_NAME
-              value: "campus-navigator"
           ports:
             - containerPort: 3000
 
           env:
             - name: NODE_ENV
               value: production
+            - name: OTEL_SERVICE_NAME
+              value: campus-navigator
+            - name: LOG_LEVEL
+              value: info
+            - name: GITLAB_PROJECT_ID
+              value: "85695398"
+            - name: GITLAB_NAMESPACE_ID
+              value: "129654430"
+            - name: GITLAB_PROJECT_PATH
+              value: techtank.capskengeri-group/Campus-Navigator-campus
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: https://129654430.gitlab-o11y.com
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_LOGS_EXPORTER
+              value: otlp
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "30000"
 
           envFrom:
             - secretRef:

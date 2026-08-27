@@ -1,16 +1,51 @@
 <script>
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import RouteBlockPreview from '$lib/components/RouteBlockPreview.svelte';
+	import { getBlockPreview } from '$lib/route-blocks-catalog.js';
+	import {
+		userCanCreateEvents,
+		userCanEditEvent,
+		userCanManageRoutes
+	} from '$lib/permissions.js';
 
 	export let data;
-	const currentUser = data?.user || { username: '', role: 'viewer' };
+	const currentUser = data?.user || {
+		username: '',
+		role: 'viewer',
+		permissions: { manageRoutes: false, eventIds: [] }
+	};
 
-	let activeTab = 'events'; // 'events' | 'users'
+	$: canCreateEvents = userCanCreateEvents(currentUser);
+	$: canManageRoutes = userCanManageRoutes(currentUser);
+	$: canSeeEventsTab =
+		currentUser.role === 'admin' ||
+		currentUser.role === 'editor' ||
+		currentUser.role === 'viewer';
+	$: canSeeRoutesTab = canManageRoutes;
+
+	let activeTab = 'events'; // 'events' | 'users' | 'routes'
 	let events = [];
 	let loading = true;
 	let showAddForm = false;
 	let editingEvent = null;
 	let useCustomLocation = false;
+
+	// Route blocks
+	let routeBlocks = [];
+	let blockableRoads = [];
+	let blockableEntrances = [];
+	let blockablePlaces = [];
+	let loadingBlocks = false;
+	let showBlockForm = false;
+	let listPreviewBlockId = '';
+	let blockForm = {
+		type: 'road',
+		targetId: '',
+		reason: '',
+		until: '',
+		active: true
+	};
 
 	// Users State
 	let users = [];
@@ -21,8 +56,23 @@
 		username: '',
 		password: '',
 		role: 'viewer',
-		isActive: true
+		isActive: true,
+		permissions: {
+			manageRoutes: false,
+			eventIds: []
+		}
 	};
+
+	function canEditEventUi(event) {
+		return userCanEditEvent(currentUser, event.id);
+	}
+
+	function toggleUserEventPermission(eventId, checked) {
+		const ids = new Set(userForm.permissions.eventIds || []);
+		if (checked) ids.add(eventId);
+		else ids.delete(eventId);
+		userForm.permissions.eventIds = [...ids];
+	}
 
 	// Predefined campus locations loaded dynamically
 	let predefinedLocations = [];
@@ -93,16 +143,140 @@
 		time: '',
 		locationName: '',
 		coordinates: [],
-		poster: ''
+		poster: '',
+		pocName: '',
+		pocPhone: ''
 	};
 
 	onMount(async () => {
-		await loadCampusLocations();
-		await loadEvents();
-		if (currentUser.role === 'admin') {
-			await loadUsers();
-		}
+		const tasks = [loadCampusLocations(), loadEvents()];
+		if (canManageRoutes) tasks.push(loadRouteBlocks());
+		if (currentUser.role === 'admin') tasks.push(loadUsers());
+		await Promise.all(tasks);
+		if (!canSeeEventsTab && canSeeRoutesTab) activeTab = 'routes';
 	});
+
+	async function loadRouteBlocks() {
+		loadingBlocks = true;
+		try {
+			const res = await fetch('/api/route-blocks?catalog=1');
+			if (res.ok) {
+				const data = await res.json();
+				routeBlocks = data.blocks || [];
+				blockableRoads = data.roads || [];
+				blockableEntrances = data.entrances || [];
+				blockablePlaces = data.places || [];
+			}
+		} catch (err) {
+			console.error('Error loading route blocks:', err);
+		} finally {
+			loadingBlocks = false;
+		}
+	}
+
+	function showAddBlock() {
+		blockForm = { type: 'road', targetId: '', reason: '', until: '', active: true };
+		showBlockForm = true;
+	}
+
+	function resetBlockForm() {
+		showBlockForm = false;
+		blockForm = { type: 'road', targetId: '', reason: '', until: '', active: true };
+	}
+
+	$: blockTargetOptions =
+		blockForm.type === 'road'
+			? blockableRoads.map((r) => ({ id: r.id, label: `${r.group}: ${r.label}`, group: r.group, rawLabel: r.label }))
+			: blockForm.type === 'place'
+				? blockablePlaces.map((p) => ({ id: p.id, label: `${p.group}: ${p.label}`, group: p.group, rawLabel: p.label }))
+				: blockableEntrances.map((e) => ({ id: e.id, label: e.label, group: e.place || 'Entrances', rawLabel: e.label }));
+
+	$: roadGroups = (() => {
+		const map = new Map();
+		for (const r of blockableRoads) {
+			if (!map.has(r.group)) map.set(r.group, []);
+			map.get(r.group).push(r);
+		}
+		return [...map.entries()];
+	})();
+
+	$: placeGroups = (() => {
+		const map = new Map();
+		for (const p of blockablePlaces) {
+			if (!map.has(p.group)) map.set(p.group, []);
+			map.get(p.group).push(p);
+		}
+		return [...map.entries()];
+	})();
+
+	$: listPreviewBlock = routeBlocks.find((b) => b.id === listPreviewBlockId) || null;
+	$: listPreviewPayload = listPreviewBlock
+		? getBlockPreview(listPreviewBlock.type, listPreviewBlock.targetId)
+		: null;
+	$: selectedPreview = getBlockPreview(blockForm.type, blockForm.targetId);
+
+	function selectBlockTarget(type, targetId) {
+		blockForm.type = type;
+		blockForm.targetId = targetId;
+	}
+
+	async function handleBlockSubmit(e) {
+		e.preventDefault();
+		if (!blockForm.targetId) {
+			alert('Select a road, entrance, or building to block');
+			return;
+		}
+		const selected = blockTargetOptions.find((o) => o.id === blockForm.targetId);
+		try {
+			const res = await fetch('/api/route-blocks', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					type: blockForm.type,
+					targetId: blockForm.targetId,
+					label: selected?.label || blockForm.targetId,
+					reason: blockForm.reason,
+					until: blockForm.until || null,
+					active: blockForm.active
+				})
+			});
+			if (res.ok) {
+				await loadRouteBlocks();
+				resetBlockForm();
+			} else {
+				const err = await res.json();
+				alert(err.error || 'Failed to create block');
+			}
+		} catch (err) {
+			console.error(err);
+			alert('Failed to create block');
+		}
+	}
+
+	async function toggleBlockActive(block) {
+		try {
+			const res = await fetch(`/api/route-blocks/${block.id}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ active: !block.active })
+			});
+			if (res.ok) await loadRouteBlocks();
+			else alert('Failed to update block');
+		} catch (err) {
+			console.error(err);
+		}
+	}
+
+	async function deleteBlock(id) {
+		if (!confirm('Remove this route block? Navigation will use this path again.')) return;
+		try {
+			const res = await fetch(`/api/route-blocks/${id}`, { method: 'DELETE' });
+			if (res.ok) await loadRouteBlocks();
+			else alert('Failed to delete block');
+		} catch (err) {
+			console.error(err);
+		}
+	}
 
 	async function loadEvents() {
 		loading = true;
@@ -139,24 +313,26 @@
 	}
 
 	function showAdd() {
-		if (currentUser.role === 'viewer') return;
+		if (!canCreateEvents) return;
 		resetForm();
 		showAddForm = true;
 		editingEvent = null;
 	}
 
 	function showEdit(event) {
-		if (currentUser.role === 'viewer') return;
+		if (!canEditEventUi(event)) return;
 		formData = {
 			title: event.title,
 			description: event.description || '',
 			date: event.date || '',
 			time: event.time || '',
-			locationName: event.location?.name || '',
+			locationName: event.location?.name || event.venue || '',
 			coordinates: event.location?.coordinates || [],
-			poster: event.poster || ''
+			poster: event.poster || '',
+			pocName: event.pocName || '',
+			pocPhone: event.pocPhone || ''
 		};
-		locationSearchQuery = event.location?.name || '';
+		locationSearchQuery = event.location?.name || event.venue || '';
 		editingEvent = event;
 		showAddForm = true;
 	}
@@ -169,7 +345,9 @@
 			time: '',
 			locationName: '',
 			coordinates: [],
-			poster: ''
+			poster: '',
+			pocName: '',
+			pocPhone: ''
 		};
 		locationSearchQuery = '';
 		useCustomLocation = false;
@@ -179,7 +357,8 @@
 
 	async function handleSubmit(e) {
 		e.preventDefault();
-		if (currentUser.role === 'viewer') return;
+		if (editingEvent && !canEditEventUi(editingEvent)) return;
+		if (!editingEvent && !canCreateEvents) return;
 
 		const eventData = {
 			title: formData.title,
@@ -193,7 +372,9 @@
 						? formData.coordinates
 						: parseCoordinates(formData.coordinates)
 			},
-			poster: formData.poster || undefined
+			poster: formData.poster || undefined,
+			pocName: formData.pocName || undefined,
+			pocPhone: formData.pocPhone || undefined
 		};
 
 		try {
@@ -256,7 +437,11 @@
 			username: user.username,
 			password: '',
 			role: user.role,
-			isActive: user.isActive
+			isActive: user.isActive,
+			permissions: {
+				manageRoutes: user.permissions?.manageRoutes === true,
+				eventIds: [...(user.permissions?.eventIds || [])]
+			}
 		};
 		editingUser = user;
 		showAddUserForm = true;
@@ -267,7 +452,11 @@
 			username: '',
 			password: '',
 			role: 'viewer',
-			isActive: true
+			isActive: true,
+			permissions: {
+				manageRoutes: false,
+				eventIds: []
+			}
 		};
 		showAddUserForm = false;
 		editingUser = null;
@@ -284,7 +473,8 @@
 					body: JSON.stringify({
 						role: userForm.role,
 						isActive: userForm.isActive,
-						password: userForm.password || undefined
+						password: userForm.password || undefined,
+						permissions: userForm.permissions
 					})
 				});
 			} else {
@@ -356,7 +546,7 @@
 <div class="dashboard">
 	<header class="header">
 		<div class="header-content">
-			<h1>Dashboard ({currentUser.role})</h1>
+			<h1>Dashboard ({currentUser.role === 'admin' ? 'Super Admin' : currentUser.role})</h1>
 			<div class="header-actions">
 				<a href="/" class="btn btn-secondary">View Map</a>
 				<button on:click={handleLogout} class="btn btn-secondary">Logout</button>
@@ -365,36 +555,55 @@
 	</header>
 
 	<main class="main-content">
-		{#if currentUser.role === 'admin'}
+		{#if canSeeEventsTab || canSeeRoutesTab || currentUser.role === 'admin'}
 			<div class="tab-navigation">
-				<button 
-					class="tab-btn" 
-					class:active={activeTab === 'events'} 
-					on:click={() => activeTab = 'events'}
-				>
-					📅 Events
-				</button>
-				<button 
-					class="tab-btn" 
-					class:active={activeTab === 'users'} 
-					on:click={() => { activeTab = 'users'; loadUsers(); }}
-				>
-					👥 User Management
-				</button>
+				{#if canSeeEventsTab}
+					<button
+						class="tab-btn"
+						class:active={activeTab === 'events'}
+						on:click={() => (activeTab = 'events')}
+					>
+						📅 Events
+					</button>
+				{/if}
+				{#if canSeeRoutesTab}
+					<button
+						class="tab-btn"
+						class:active={activeTab === 'routes'}
+						on:click={() => {
+							activeTab = 'routes';
+							loadRouteBlocks();
+						}}
+					>
+						🚧 Route Blocks
+					</button>
+				{/if}
+				{#if currentUser.role === 'admin'}
+					<button
+						class="tab-btn"
+						class:active={activeTab === 'users'}
+						on:click={() => {
+							activeTab = 'users';
+							loadUsers();
+						}}
+					>
+						👥 User Management
+					</button>
+				{/if}
 			</div>
 		{/if}
 
-		{#if activeTab === 'events'}
+		{#if activeTab === 'events' && canSeeEventsTab}
 			<div class="tab-pane">
 				<div class="controls">
-					{#if currentUser.role !== 'viewer'}
+					{#if canCreateEvents}
 						<button on:click={showAdd} class="btn btn-primary">+ Add Event</button>
 					{/if}
 				</div>
 
 				{#if loading}
 					<div class="loading">Loading events...</div>
-				{:else if showAddForm}
+				{:else if showAddForm && (canCreateEvents || editingEvent)}
 					<div class="form-card">
 						<h2>{editingEvent ? 'Edit Event' : 'Add New Event'}</h2>
 						<form on:submit={handleSubmit}>
@@ -529,6 +738,27 @@
 								</div>
 							</div>
 
+							<div class="form-row">
+								<div class="form-group">
+									<label for="pocName">POC Name</label>
+									<input
+										id="pocName"
+										type="text"
+										bind:value={formData.pocName}
+										placeholder="Contact person name"
+									/>
+								</div>
+								<div class="form-group">
+									<label for="pocPhone">POC Phone</label>
+									<input
+										id="pocPhone"
+										type="tel"
+										bind:value={formData.pocPhone}
+										placeholder="+91 98765 43210"
+									/>
+								</div>
+							</div>
+
 							<div class="form-actions">
 								<button type="button" on:click={resetForm} class="btn btn-secondary">Cancel</button>
 								<button type="submit" class="btn btn-primary">
@@ -552,14 +782,18 @@
 								<div class="event-card">
 									<div class="event-header">
 										<h3>{event.title}</h3>
-										{#if currentUser.role !== 'viewer'}
+										{#if canEditEventUi(event) || canCreateEvents}
 											<div class="event-actions">
-												<button on:click={() => showEdit(event)} class="icon-btn" title="Edit">
-													✏️
-												</button>
-												<button on:click={() => handleDelete(event.id)} class="icon-btn" title="Delete">
-													🗑️
-												</button>
+												{#if canEditEventUi(event)}
+													<button on:click={() => showEdit(event)} class="icon-btn" title="Edit">
+														✏️
+													</button>
+												{/if}
+												{#if canCreateEvents}
+													<button on:click={() => handleDelete(event.id)} class="icon-btn" title="Delete">
+														🗑️
+													</button>
+												{/if}
 											</div>
 										{/if}
 									</div>
@@ -575,8 +809,11 @@
 										{#if event.time}
 											<div class="meta-item">🕐 {event.time}</div>
 										{/if}
-										{#if event.location?.name}
-											<div class="meta-item">📍 {event.location.name}</div>
+										{#if event.location?.name || event.venue}
+											<div class="meta-item">📍 {event.location?.name || event.venue}</div>
+										{/if}
+										{#if event.pocName || event.pocPhone}
+											<div class="meta-item">📞 {event.pocName || 'POC'}{event.pocPhone ? ` · ${event.pocPhone}` : ''}</div>
 										{/if}
 									</div>
 								</div>
@@ -584,6 +821,266 @@
 						</div>
 					{/if}
 				</div>
+			</div>
+		{:else if activeTab === 'routes' && canSeeRoutesTab}
+			<div class="tab-pane">
+				<div class="controls">
+					{#if canManageRoutes}
+						<button on:click={showAddBlock} class="btn btn-primary">+ Block Road / Entrance / Building</button>
+					{/if}
+				</div>
+
+				<p class="routes-hint">
+					Blocked roads are removed from outdoor walking routes. Blocked entrances force the other
+					door (e.g. Block 4 main-road vs Block-3-side). Blocked buildings disable navigation to that
+					block and its rooms. Changes apply to the map within ~30 seconds.
+				</p>
+
+				{#if showBlockForm}
+					<div class="form-card block-form-card">
+						<h2>Block a route</h2>
+						<p class="block-form-lead">
+							Pick what to close, then confirm on the map preview — red is what walkers will avoid.
+						</p>
+
+						<div class="block-form-layout">
+							<form class="block-form-fields" on:submit={handleBlockSubmit}>
+								<div class="form-group">
+									<label>Type</label>
+									<div class="type-toggle">
+										<button
+											type="button"
+											class="type-chip"
+											class:active={blockForm.type === 'road'}
+											on:click={() => {
+												blockForm.type = 'road';
+												blockForm.targetId = '';
+											}}
+										>
+											🛣 Road / walkway
+										</button>
+										<button
+											type="button"
+											class="type-chip"
+											class:active={blockForm.type === 'entrance'}
+											on:click={() => {
+												blockForm.type = 'entrance';
+												blockForm.targetId = '';
+											}}
+										>
+											🚪 Entrance
+										</button>
+										<button
+											type="button"
+											class="type-chip"
+											class:active={blockForm.type === 'place'}
+											on:click={() => {
+												blockForm.type = 'place';
+												blockForm.targetId = '';
+											}}
+										>
+											🏢 Building / block
+										</button>
+									</div>
+								</div>
+
+								{#if blockForm.type === 'road'}
+									<div class="form-group">
+										<label>Choose a road</label>
+										<div class="target-picker">
+											{#each roadGroups as [group, roads]}
+												<div class="picker-group">
+													<div class="picker-group-title">{group}</div>
+													{#each roads as road}
+														<button
+															type="button"
+															class="picker-item"
+															class:selected={blockForm.targetId === road.id}
+															on:click={() => selectBlockTarget('road', road.id)}
+														>
+															<span class="picker-item-label">{road.label}</span>
+															{#if blockForm.targetId === road.id}
+																<span class="picker-check">Shown on map →</span>
+															{/if}
+														</button>
+													{/each}
+												</div>
+											{/each}
+										</div>
+									</div>
+								{:else if blockForm.type === 'place'}
+									<div class="form-group">
+										<label>Choose a building / block</label>
+										<div class="target-picker">
+											{#each placeGroups as [group, places]}
+												<div class="picker-group">
+													<div class="picker-group-title">{group}</div>
+													{#each places as place}
+														<button
+															type="button"
+															class="picker-item"
+															class:selected={blockForm.targetId === place.id}
+															on:click={() => selectBlockTarget('place', place.id)}
+														>
+															<span class="picker-item-label">{place.label}</span>
+															{#if blockForm.targetId === place.id}
+																<span class="picker-check">Shown on map →</span>
+															{/if}
+														</button>
+													{/each}
+												</div>
+											{/each}
+										</div>
+										{#if blockForm.targetId}
+											<p class="picker-hint">Navigation to this block and its rooms will be disabled.</p>
+										{/if}
+									</div>
+								{:else}
+									<div class="form-group">
+										<label for="blockTargetEntrance">Choose an entrance</label>
+										<select
+											id="blockTargetEntrance"
+											class="select-field"
+											bind:value={blockForm.targetId}
+											required
+										>
+											<option value="">Select entrance…</option>
+											{#each blockableEntrances as ent}
+												<option value={ent.id}>{ent.label}</option>
+											{/each}
+										</select>
+										{#if blockForm.targetId}
+											<p class="picker-hint">Map highlights the door in red. Green markers = still open.</p>
+										{/if}
+									</div>
+								{/if}
+
+								<div class="form-row">
+									<div class="form-group">
+										<label for="blockReason">Reason</label>
+										<input
+											id="blockReason"
+											type="text"
+											bind:value={blockForm.reason}
+											placeholder="e.g. Construction / event cordon"
+										/>
+									</div>
+									<div class="form-group">
+										<label for="blockUntil">Until (optional)</label>
+										<input id="blockUntil" type="date" bind:value={blockForm.until} />
+									</div>
+								</div>
+
+								{#if selectedPreview}
+									<div class="selection-summary" role="status">
+										<strong>You are blocking:</strong>
+										<span>{selectedPreview.label}</span>
+										<small>{selectedPreview.description}</small>
+									</div>
+								{/if}
+
+								<div class="form-actions">
+									<button type="button" class="btn btn-secondary" on:click={resetBlockForm}>Cancel</button>
+									<button type="submit" class="btn btn-primary" disabled={!blockForm.targetId}>
+										Save block
+									</button>
+								</div>
+							</form>
+
+							<div class="block-preview-pane">
+								<RouteBlockPreview type={blockForm.type} targetId={blockForm.targetId} />
+							</div>
+						</div>
+					</div>
+				{/if}
+
+				{#if loadingBlocks}
+					<div class="loading">Loading route blocks...</div>
+				{:else}
+					<div class="events-list">
+						<h2>Active & scheduled blocks ({routeBlocks.length})</h2>
+						{#if routeBlocks.length === 0}
+							<div class="empty-state">
+								<p>No roads, entrances, or buildings blocked. All outdoor paths are open.</p>
+							</div>
+						{:else}
+							<div class="blocks-with-preview">
+								<div class="events-grid blocks-grid">
+									{#each routeBlocks as block}
+										{@const cardPreview = getBlockPreview(block.type, block.targetId)}
+										<div
+											class="event-card block-card"
+											class:block-inactive={block.active === false}
+											class:selected={listPreviewBlockId === block.id}
+											role="button"
+											tabindex="0"
+											on:click={() =>
+												(listPreviewBlockId = listPreviewBlockId === block.id ? '' : block.id)}
+											on:keydown={(e) => {
+												if (e.key === 'Enter' || e.key === ' ') {
+													e.preventDefault();
+													listPreviewBlockId = listPreviewBlockId === block.id ? '' : block.id;
+												}
+											}}
+										>
+											<div class="event-header">
+												<h3>
+													{block.type === 'road' ? '🛣' : block.type === 'place' ? '🏢' : '🚪'}
+													{block.label || block.targetId}
+												</h3>
+												<div class="event-actions">
+													<button
+														type="button"
+														class="icon-btn"
+														title={block.active === false ? 'Enable' : 'Disable'}
+														on:click|stopPropagation={() => toggleBlockActive(block)}
+													>
+														{block.active === false ? '▶️' : '⏸'}
+													</button>
+													<button
+														type="button"
+														class="icon-btn"
+														title="Delete"
+														on:click|stopPropagation={() => deleteBlock(block.id)}
+													>
+														🗑️
+													</button>
+												</div>
+											</div>
+											{#if cardPreview}
+												<p class="block-card-desc">{cardPreview.description}</p>
+												<span class="view-map-hint">
+													{listPreviewBlockId === block.id ? 'Hide map' : 'Click to show on map'}
+												</span>
+											{/if}
+											<div class="event-meta">
+												<div class="meta-item">
+													<span class="status-pill" class:on={block.active !== false}>
+														{block.active === false ? 'Disabled' : 'Active'}
+													</span>
+												</div>
+												{#if block.reason}
+													<div class="meta-item">📝 {block.reason}</div>
+												{/if}
+												{#if block.until}
+													<div class="meta-item">📅 until {block.until}</div>
+												{/if}
+											</div>
+										</div>
+									{/each}
+								</div>
+								{#if listPreviewBlock && listPreviewPayload}
+									<div class="list-preview-pane">
+										<RouteBlockPreview
+											type={listPreviewBlock.type}
+											targetId={listPreviewBlock.targetId}
+										/>
+									</div>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{/if}
 			</div>
 		{:else if activeTab === 'users' && currentUser.role === 'admin'}
 			<div class="tab-pane">
@@ -638,6 +1135,38 @@
 								</div>
 							</div>
 
+							{#if userForm.role === 'editor'}
+								<div class="form-group checkbox-group">
+									<label for="manageRoutes">
+										<input
+											id="manageRoutes"
+											type="checkbox"
+											bind:checked={userForm.permissions.manageRoutes}
+										/>
+										Can block / open campus routes
+									</label>
+								</div>
+
+								<div class="form-group">
+									<label>Allowed events to edit</label>
+									<div class="event-permission-picker">
+										{#each events as event}
+											<label class="permission-event-item">
+												<input
+													type="checkbox"
+													checked={userForm.permissions.eventIds.includes(event.id)}
+													on:change={(e) =>
+														toggleUserEventPermission(event.id, e.currentTarget.checked)}
+												/>
+												<span>{event.title}</span>
+											</label>
+										{:else}
+											<p class="picker-hint">Create events first, then assign edit access.</p>
+										{/each}
+									</div>
+								</div>
+							{/if}
+
 							<div class="form-actions">
 								<button type="button" on:click={resetUserForm} class="btn btn-secondary">Cancel</button>
 								<button type="submit" class="btn btn-primary">
@@ -654,7 +1183,7 @@
 					{#if loadingUsers}
 						<div class="loading">Loading accounts...</div>
 					{:else}
-						<div class="table-container">
+						<div class="table-container users-table-wrap">
 							<table class="users-table">
 								<thead>
 									<tr>
@@ -695,6 +1224,33 @@
 								</tbody>
 							</table>
 						</div>
+
+						<div class="users-mobile-cards">
+							{#each users as user}
+								<div class="user-mobile-card">
+									<div class="user-mobile-top">
+										<strong>{user.username}</strong>
+										<span class="role-badge role-{user.role}">{user.role}</span>
+									</div>
+									<div class="user-mobile-meta">
+										<span class="status-badge" class:active={user.isActive}>
+											{user.isActive ? 'Active' : 'Inactive'}
+										</span>
+										<span>{user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A'}</span>
+									</div>
+									<div class="user-row-actions">
+										<button on:click={() => showEditUser(user)} class="icon-btn" title="Edit">
+											✏️
+										</button>
+										{#if user.username !== currentUser.username}
+											<button on:click={() => handleUserDelete(user.username)} class="icon-btn" title="Delete">
+												🗑️
+											</button>
+										{/if}
+									</div>
+								</div>
+							{/each}
+						</div>
 					{/if}
 				</div>
 			</div>
@@ -707,16 +1263,20 @@
 		margin: 0;
 		background: #f7fafc;
 		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+		overflow-x: hidden;
 	}
 
 	.dashboard {
 		min-height: 100vh;
+		min-height: 100dvh;
+		overflow-x: hidden;
 	}
 
 	.header {
 		background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 		color: white;
 		padding: 20px 24px;
+		padding-top: calc(20px + env(safe-area-inset-top, 0px));
 		box-shadow: 0 4px 15px rgba(102, 126, 234, 0.2);
 	}
 
@@ -743,6 +1303,8 @@
 		max-width: 1200px;
 		margin: 0 auto;
 		padding: 24px;
+		padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+		box-sizing: border-box;
 	}
 
 	.tab-navigation {
@@ -875,6 +1437,236 @@
 		justify-content: flex-end;
 		gap: 12px;
 		margin-top: 24px;
+	}
+
+	.routes-hint {
+		color: #64748b;
+		font-size: 14px;
+		margin: 0 0 16px;
+		line-height: 1.45;
+		max-width: 720px;
+	}
+
+	.block-form-card {
+		max-width: none;
+	}
+
+	.block-form-lead {
+		margin: -4px 0 18px;
+		color: #64748b;
+		font-size: 14px;
+	}
+
+	.block-form-layout {
+		display: grid;
+		grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.1fr);
+		gap: 20px;
+		align-items: start;
+	}
+
+	@media (max-width: 960px) {
+		.block-form-layout {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	.block-preview-pane {
+		position: sticky;
+		top: 16px;
+	}
+
+	.type-toggle {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.type-chip {
+		border: 2px solid #e2e8f0;
+		background: #fff;
+		border-radius: 999px;
+		padding: 8px 14px;
+		font-size: 13px;
+		font-weight: 600;
+		cursor: pointer;
+		color: #475569;
+	}
+
+	.type-chip.active {
+		border-color: #c2410c;
+		background: #fff7ed;
+		color: #9a3412;
+	}
+
+	.target-picker {
+		max-height: 280px;
+		overflow: auto;
+		border: 1px solid #e2e8f0;
+		border-radius: 10px;
+		background: #f8fafc;
+	}
+
+	.picker-group + .picker-group {
+		border-top: 1px solid #e2e8f0;
+	}
+
+	.picker-group-title {
+		font-size: 11px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: #64748b;
+		padding: 10px 12px 4px;
+	}
+
+	.picker-item {
+		width: 100%;
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 8px;
+		text-align: left;
+		border: none;
+		background: transparent;
+		padding: 10px 12px;
+		cursor: pointer;
+		font-size: 13px;
+		color: #1e293b;
+	}
+
+	.picker-item:hover {
+		background: #fff;
+	}
+
+	.picker-item.selected {
+		background: #fff7ed;
+		box-shadow: inset 3px 0 0 #ea580c;
+		font-weight: 600;
+	}
+
+	.picker-check {
+		font-size: 11px;
+		color: #c2410c;
+		white-space: nowrap;
+	}
+
+	.picker-hint {
+		margin: 8px 0 0;
+		font-size: 12px;
+		color: #64748b;
+	}
+
+	.event-permission-picker {
+		max-height: 220px;
+		overflow: auto;
+		border: 1px solid #e2e8f0;
+		border-radius: 10px;
+		background: #f8fafc;
+		padding: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.permission-event-item {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 10px;
+		border-radius: 8px;
+		font-size: 13px;
+		color: #1e293b;
+		cursor: pointer;
+	}
+
+	.permission-event-item:hover {
+		background: #fff;
+	}
+
+	.selection-summary {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 12px 14px;
+		border-radius: 10px;
+		background: #fef2f2;
+		border: 1px solid #fecaca;
+		margin-top: 8px;
+		color: #7f1d1d;
+		font-size: 14px;
+	}
+
+	.selection-summary small {
+		color: #9f1239;
+		font-size: 12px;
+	}
+
+	.blocks-grid {
+		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	}
+
+	.blocks-with-preview {
+		display: grid;
+		grid-template-columns: 1fr minmax(300px, 380px);
+		gap: 20px;
+		align-items: start;
+	}
+
+	@media (max-width: 960px) {
+		.blocks-with-preview {
+			grid-template-columns: 1fr;
+		}
+	}
+
+	.list-preview-pane {
+		position: sticky;
+		top: 16px;
+	}
+
+	.block-card {
+		cursor: pointer;
+		text-align: left;
+		font: inherit;
+		width: 100%;
+	}
+
+	.block-card.selected {
+		border-color: #fb923c;
+		box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.2);
+	}
+
+	.block-card-desc {
+		margin: 0 0 8px;
+		font-size: 13px;
+		color: #64748b;
+		line-height: 1.4;
+	}
+
+	.view-map-hint {
+		display: block;
+		font-size: 12px;
+		font-weight: 600;
+		color: #ea580c;
+		margin-bottom: 10px;
+	}
+
+	.block-inactive {
+		opacity: 0.55;
+	}
+
+	.status-pill {
+		display: inline-block;
+		padding: 2px 10px;
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 700;
+		background: #fee2e2;
+		color: #b91c1c;
+	}
+
+	.status-pill.on {
+		background: #dcfce7;
+		color: #15803d;
 	}
 
 	.events-grid {
@@ -1064,5 +1856,204 @@
 	.autocomplete-dropdown li:hover {
 		background-color: #ebf8ff;
 		color: #2b6cb0;
+	}
+
+	.users-mobile-cards {
+		display: none;
+	}
+
+	.user-mobile-card {
+		background: white;
+		border: 1px solid #e2e8f0;
+		border-radius: 12px;
+		padding: 14px;
+		box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+	}
+
+	.user-mobile-top {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+
+	.user-mobile-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		align-items: center;
+		font-size: 13px;
+		color: #718096;
+		margin-bottom: 10px;
+	}
+
+	@media (max-width: 768px) {
+		.header {
+			padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
+		}
+
+		.header-content {
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 12px;
+		}
+
+		.header h1 {
+			font-size: 20px;
+			line-height: 1.2;
+		}
+
+		.header-actions {
+			width: 100%;
+			flex-wrap: wrap;
+		}
+
+		.header-actions .btn {
+			flex: 1;
+			min-width: 120px;
+			text-align: center;
+			padding: 10px 12px;
+		}
+
+		.main-content {
+			padding: 16px;
+			padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+		}
+
+		.tab-navigation {
+			overflow-x: auto;
+			flex-wrap: nowrap;
+			gap: 8px;
+			padding-bottom: 8px;
+			-webkit-overflow-scrolling: touch;
+			scrollbar-width: none;
+		}
+
+		.tab-navigation::-webkit-scrollbar {
+			display: none;
+		}
+
+		.tab-btn {
+			flex-shrink: 0;
+			font-size: 13px;
+			padding: 8px 12px;
+			white-space: nowrap;
+		}
+
+		.controls .btn {
+			width: 100%;
+		}
+
+		.routes-hint {
+			font-size: 13px;
+		}
+
+		.form-card {
+			padding: 16px;
+		}
+
+		.form-card h2 {
+			font-size: 18px;
+		}
+
+		.form-row {
+			grid-template-columns: 1fr;
+		}
+
+		.form-group input,
+		.form-group textarea,
+		.form-group select,
+		.select-field {
+			font-size: 16px;
+		}
+
+		.form-actions {
+			flex-direction: column;
+		}
+
+		.form-actions .btn {
+			width: 100%;
+		}
+
+		.type-toggle {
+			display: grid;
+			grid-template-columns: 1fr;
+			gap: 8px;
+		}
+
+		.type-chip {
+			width: 100%;
+			text-align: center;
+			padding: 10px 12px;
+			font-size: 13px;
+		}
+
+		.events-grid,
+		.blocks-grid {
+			grid-template-columns: 1fr;
+		}
+
+		.event-header {
+			flex-direction: column;
+			gap: 8px;
+		}
+
+		.event-header h3 {
+			font-size: 16px;
+			word-break: break-word;
+		}
+
+		.event-actions,
+		.user-row-actions {
+			width: 100%;
+			justify-content: flex-end;
+		}
+
+		.block-preview-pane,
+		.list-preview-pane {
+			position: static;
+		}
+
+		.block-form-lead,
+		.selection-summary,
+		.meta-item {
+			font-size: 13px;
+		}
+
+		.target-picker {
+			max-height: 220px;
+		}
+
+		.picker-item {
+			align-items: flex-start;
+		}
+
+		.picker-item-label {
+			word-break: break-word;
+		}
+
+		.picker-check {
+			display: none;
+		}
+
+		.blocks-with-preview {
+			grid-template-columns: 1fr;
+			gap: 16px;
+		}
+
+		.users-table-wrap {
+			display: none;
+		}
+
+		.users-mobile-cards {
+			display: flex;
+			flex-direction: column;
+			gap: 12px;
+		}
+
+		.table-container {
+			border-radius: 10px;
+		}
 	}
 </style>

@@ -24,3 +24,9 @@ vite.config.ts.timestamp-*
 
 # Dependencies
 package-lock.json
+
+# Local MCP secrets
+.cursor/mcp.json
+
+testsprite_tests/tmp/
+testsprite_tests/tmp/config.json

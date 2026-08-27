@@ -1,5 +1,8 @@
 import { json } from '@sveltejs/kit';
 import { verifyCredentials, createSession } from '$lib/server/auth.js';
+import { createLogger } from '$lib/server/logger.js';
+
+const log = createLogger('api.auth.login');
 
 /** @type {import('./$types').RequestHandler} */
 export async function POST({ request, cookies }) {
@@ -13,18 +16,23 @@ export async function POST({ request, cookies }) {
         // Verify credentials
         const user = await verifyCredentials(username, password);
         if (!user) {
+            log.warn('Login failed: invalid credentials', { username });
             return json({ error: 'Invalid credentials or admin access disabled' }, { status: 401 });
         }
 
-        // Create session
-        await createSession(cookies, user.username, user.role);
+        await createSession(cookies, user.username, user.role, user.permissions);
+        log.info('Login successful', { username: user.username, role: user.role });
 
         return json({
             success: true,
-            user: { username }
+            user: {
+                username: user.username,
+                role: user.role,
+                permissions: user.permissions
+            }
         });
     } catch (error) {
-        console.error('Login error:', error);
+        log.error('Login request failed', { err: error });
         return json({ error: 'Login failed' }, { status: 500 });
     }
 }

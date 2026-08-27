@@ -101,11 +101,15 @@
 <style>
 	.login-container {
 		min-height: 100vh;
+		min-height: 100dvh;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 		padding: 20px;
+		padding-top: calc(20px + env(safe-area-inset-top, 0px));
+		padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+		box-sizing: border-box;
 	}
 
 	.login-card {
@@ -152,7 +156,7 @@
 		padding: 12px 16px;
 		border: 2px solid #e2e8f0;
 		border-radius: 8px;
-		font-size: 15px;
+		font-size: 16px;
 		transition: all 0.2s;
 		box-sizing: border-box;
 	}
@@ -220,5 +224,28 @@
 
 	.footer a:hover {
 		color: #764ba2;
+	}
+
+	@media (max-width: 480px) {
+		.login-container {
+			padding: 12px;
+			padding-top: calc(16px + env(safe-area-inset-top, 0px));
+			padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+			align-items: flex-start;
+		}
+
+		.login-card {
+			padding: 24px 20px;
+			border-radius: 12px;
+			margin-top: 8px;
+		}
+
+		.header h1 {
+			font-size: 24px;
+		}
+
+		.login-btn {
+			min-height: 48px;
+		}
 	}
 </style>

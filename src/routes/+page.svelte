@@ -4,6 +4,7 @@
 	import EventsSidebar from '$lib/components/EventsSidebar.svelte';
 	import SubVenuePopup from '$lib/components/SubVenuePopup.svelte';
 	import SearchBar from '$lib/components/SearchBar.svelte';
+	import { MAIN_ENTRANCES, resolveMainEntrance, resolveFeatureDestination, resolveVenueEntrance } from '$lib/main-entrances.js';
 
 	let mapComponent;
 
@@ -28,6 +29,8 @@
 	let etaMinutes = null;
 	let nextInstruction = '';
 	let gpsAccuracy = null;
+	let routeBlockNotice = '';
+	let campusBlockSummaries = [];
 
 	const allowedBlocks = [
 		'Block 1',
@@ -174,29 +177,7 @@
 		'Juice World': ['Juice Counter', 'Smoothie Bar', 'Seating']
 	};
 
-	const VenueEntrances = {
-		'Block 1': [77.4361, 12.8625],
-		Auditorium: [77.436, 12.8628],
-		Library: [77.4363, 12.8626],
-		'Accounts Office': [77.4362, 12.8624],
-		'Block 3': [77.4388, 12.8622],
-		'Health Center': [77.4387, 12.8621],
-		'CAPS Office': [77.4387, 12.8623],
-		'Block 4': [77.44, 12.8615],
-		'South Canteen': [77.4399, 12.8613],
-		Gym: [77.4401, 12.8616],
-		'Block 5': [77.4385, 12.8623],
-		'Incubation Cell': [77.4384, 12.8622],
-		'Block 6': [77.4378, 12.8625],
-		'Engineering Labs': [77.4377, 12.8624],
-		'Open Auditorium': [77.4385, 12.8624],
-		'North Canteen': [77.441, 12.861],
-		'MBA Canteen': [77.44, 12.861],
-		CCD: [77.4395, 12.8615],
-		'Football Ground': [77.4375, 12.86],
-		'Architecture Block': [77.4405, 12.8618],
-		Chapel: [77.44, 12.8605]
-	};
+	const VenueEntrances = MAIN_ENTRANCES;
 
 	// let showWhatsNew = false;
 	let useClassicMode =
@@ -226,9 +207,11 @@
 
 	function handleNavigation(coords, locationName) {
 		if (mapComponent && coords) {
-			console.log('Navigating to:', locationName, coords);
+			// Default pin; Map.navigateTo picks Block 4 door (Block-3-side vs main-road) from live GPS
+			const resolved = resolveMainEntrance(locationName, coords) || coords;
+			console.log('Navigating to:', locationName, resolved);
 			currentDestinationName = locationName;
-			mapComponent.navigateTo(coords, locationName);
+			mapComponent.navigateTo(resolved, locationName);
 		}
 	}
 
@@ -307,29 +290,20 @@
 			const geojsonItems = data.features
 				.filter((f) => f.properties && f.properties.name)
 				.map((f) => {
-					let coords = null;
-					const dest = f.properties.destination;
-
-					if (dest) {
-						try {
-							const parsedDest = typeof dest === 'string' ? JSON.parse(dest) : dest;
-							if (Array.isArray(parsedDest) && parsedDest.length >= 2) {
-								coords = [Number(parsedDest[0]), Number(parsedDest[1])];
-							}
-						} catch (err) {
-							console.warn('Error parsing destination:', err);
-						}
+					let geometryFallback = null;
+					if (f.geometry?.type === 'Point') {
+						geometryFallback = f.geometry.coordinates;
+					} else if (f.geometry?.type === 'Polygon') {
+						const coordinates = f.geometry.coordinates[0];
+						const firstCoord = coordinates[0];
+						geometryFallback = Array.isArray(firstCoord) ? firstCoord.slice(0, 2) : firstCoord;
 					}
 
-					if (!coords && f.geometry) {
-						if (f.geometry.type === 'Point') {
-							coords = f.geometry.coordinates;
-						} else if (f.geometry.type === 'Polygon') {
-							const coordinates = f.geometry.coordinates[0];
-							const firstCoord = coordinates[0];
-							coords = Array.isArray(firstCoord) ? firstCoord.slice(0, 2) : firstCoord;
-						}
-					}
+					const coords = resolveFeatureDestination(
+						f.properties.name,
+						f.properties.destination,
+						geometryFallback
+					);
 
 					return {
 						name: f.properties.name,
@@ -346,9 +320,12 @@
 				const parentBlock = geojsonItems.find(
 					(item) => item.name.toLowerCase() === blockName.toLowerCase()
 				);
-				const coords = parentBlock ? parentBlock.coordinates : null;
+				const parentCoords = parentBlock ? parentBlock.coordinates : null;
 
 				venues.forEach((venueName) => {
+					const coords =
+						resolveVenueEntrance(venueName, blockName, parentCoords) || parentCoords;
+
 					subVenueItems.push({
 						name: venueName,
 						type: 'subvenue',
@@ -372,6 +349,18 @@
 			console.error('Error loading geojson for search:', err);
 		}
 	});
+
+	function handleSearchSubmit(event) {
+		const query = String(event.detail || '').trim();
+		if (!query || !searchableItems.length) return;
+		const q = query.toLowerCase();
+		const match = searchableItems.find(
+			(item) =>
+				item.name.toLowerCase().includes(q) ||
+				(item.parentBlock && item.parentBlock.toLowerCase().includes(q))
+		);
+		if (match) handleSelectItem({ detail: match });
+	}
 
 	function handleSelectItem(event) {
 		const item = event.detail;
@@ -432,7 +421,12 @@
 	}
 
 	function handleSelectVenue(venueName) {
-		const entranceCoords = VenueEntrances[venueName];
+		const entranceCoords = resolveVenueEntrance(
+			venueName,
+			selectedBlockName,
+			VenueEntrances[selectedBlockName] || null
+		);
+
 		if (entranceCoords) {
 			handleNavigation(entranceCoords, venueName);
 			highlightedVenue = venueName;
@@ -454,11 +448,10 @@
 	function handleSelectEvent(event) {
 		const { coordinates, venue, title } = event.detail;
 		if (!mapComponent || !coordinates) return;
-		// User clicked an event card in the sidebar — kick off walking navigation
-		// directly instead of just dropping a marker.
 		const displayName = venue || title || 'Event';
 		currentDestinationName = displayName;
-		mapComponent.navigateTo(coordinates, displayName);
+		const resolved = resolveMainEntrance(displayName, coordinates) || coordinates;
+		mapComponent.navigateTo(resolved, displayName);
 	}
 </script>
 
@@ -491,7 +484,7 @@
 		{searchableItems}
 		{isNavigating}
 		on:selectItem={handleSelectItem}
-		on:search={(e) => console.log('Search:', e.detail)}
+		on:search={handleSearchSubmit}
 	/>
 
 	<Map
@@ -503,6 +496,8 @@
 		bind:nextInstruction
 		bind:gpsAccuracy
 		bind:showNavOverlay
+		bind:routeBlockNotice
+		bind:campusBlockSummaries
 		on:selectBuilding={handleBlockSelection}
 		on:navigationStart={handleNavigationStart}
 		on:navigationEnd={handleNavigationEnd}
@@ -516,6 +511,8 @@
 		{etaMinutes}
 		{nextInstruction}
 		{gpsAccuracy}
+		{routeBlockNotice}
+		{campusBlockSummaries}
 		onRecenter={handleRecenter}
 		destinationName={currentDestinationName}
 		bind:arrivalInfo
@@ -620,7 +617,10 @@
 		position: relative;
 		width: 100vw;
 		height: 100vh;
+		height: 100dvh;
 		overflow: hidden;
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+		box-sizing: border-box;
 	}
 
 	.brand-bar {

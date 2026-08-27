@@ -7,6 +7,17 @@
 	import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 	import FloorPlan from './FloorPlan.svelte';
 	import { findIndoorRoute, FLOOR_ROOMS, ROOM_COORDS } from '$lib/indoor-data.js';
+	import {
+		MAIN_ENTRANCES,
+		MULTI_ENTRANCES,
+		resolveMainEntrance,
+		resolveFeatureDestination,
+		resolveBestEntrance,
+		getMultiEntrances
+	} from '$lib/main-entrances.js';
+	import { findOutdoorRoute, keyForCoord } from '$lib/outdoor-routing.js';
+	import { OUTDOOR_WALKWAYS } from '$lib/outdoor-walkways-data.js';
+	import { resolveActiveBlocks, getEntranceById, getBlockPreview, getPlaceById, isDestinationBlockedByPlaces } from '$lib/route-blocks-catalog.js';
 
 	const dispatch = createEventDispatcher();
 
@@ -37,7 +48,7 @@
 		[77.4455, 12.866]
 	];
 
-	const ROUTE_CACHE_PREFIX = 'caps-route-v4:';
+	const ROUTE_CACHE_PREFIX = 'caps-route-v12:';
 
 	const OLA_STYLE =
 		'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json';
@@ -80,8 +91,8 @@
 	// ─── Exact surveyed campus paths (all in [longitude, latitude] GeoJSON order) ────
 
 	// The full indoor corridor running right-to-left along Blocks 1 → 2 → 3 → 4.
-	// Used as a permanent visual overlay so users can see the walkway even without
-	// active navigation.
+	// ONLY use this when the walker is already on that corridor (block-to-block indoors).
+	// Never use it as the approach path from outside campus places (Devdan, Architecture, etc.).
 	const CAMPUS_WALKWAY_CORRIDOR = [
 		[77.43809748120074, 12.862997098424142], // Block 1
 		[77.43819739350108, 12.862987292549626], // Block 2
@@ -96,6 +107,8 @@
 		[77.43903555943622, 12.862557927710295], // Block 4 entry  (top of unmapped link)
 		[77.4390009593243, 12.862190490837941] // Parallel entry from Block 3 / road entry
 	];
+
+	// Outdoor walkway routing lives in $lib/outdoor-routing.js (shared with unit tests).
 
 	let map;
 	let userMarker = null;
@@ -116,6 +129,8 @@
 	export let nextInstruction = '';
 	export let showNavOverlay = false;
 	export let gpsAccuracy = null;
+	export let routeBlockNotice = '';
+	export let campusBlockSummaries = [];
 
 	const useClassicMode =
 		typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
@@ -133,6 +148,11 @@
 	let threeModelCache = new Map();
 	let eventBanners = [];
 	let activeRouteCoords = [];
+	/** @type {{ blockedWalkwayIndices: number[], blockedEntranceIds: string[], blockedPlaces: string[] }} */
+	let routeBlockState = { blockedWalkwayIndices: [], blockedEntranceIds: [], blockedPlaces: [] };
+	let routeBlocksLoaded = false;
+	/** @type {Array<{ id?: string, type: string, targetId: string, label?: string, reason?: string, active?: boolean, until?: string|null }>} */
+	let activeRouteBlocksList = [];
 
 	$: if (map && map.getStyle && map.getStyle()) {
 		try {
@@ -228,59 +248,244 @@
 		'Open Auditorium': [77.438488, 12.862438]
 	};
 
+	/** Outdoor front approaches — used when arriving from outside the indoor corridor. */
+	const BUILDING_OUTDOOR_ENTRANCES = {
+		'Block 1': [77.43794, 12.86270],
+		'Block 2': [77.43819739350108, 12.862987292549626],
+		'Block 3': [77.438869, 12.862155],
+		// Default main-road entrance; navigateTo picks Block-3-side vs main-road by outdoor path
+		'Block 4': [77.43909279950724, 12.862144807509239],
+		'Open Auditorium': [77.438488, 12.862438]
+	};
+
 	function resolveBuildingCenter(coords, name = '') {
 		const lower = (name || '').toLowerCase();
+		// Only remap when the destination is clearly that block — never bare room names
+		// like "Library" / "Seminar Hall" (those exist under multiple blocks).
+		if (/\bblock\s*1\b/.test(lower)) return BUILDING_ROAD_CENTERS['Block 1'];
+		if (/\bblock\s*2\b/.test(lower)) return BUILDING_ROAD_CENTERS['Block 2'];
 		if (
-			lower.includes('block 1') ||
-			lower.includes('principal') ||
-			lower.includes('chemistry') ||
-			lower.includes('dean') ||
-			lower.includes('accounts')
-		) {
-			return BUILDING_ROAD_CENTERS['Block 1'];
-		}
-		if (
-			lower.includes('block 2') ||
-			lower.includes('computer science') ||
-			lower.includes('mathematics') ||
-			lower.includes('seminar hall')
-		) {
-			return BUILDING_ROAD_CENTERS['Block 2'];
-		}
-		if (
-			lower.includes('block 3') ||
-			lower.includes('health') ||
-			lower.includes('caps') ||
-			lower.includes('placement') ||
-			lower.includes('electric') ||
-			lower.includes('physics') ||
-			lower.includes('music') ||
-			lower.includes('amogha') ||
-			lower.includes('swo')
+			/\bblock\s*3\b/.test(lower) ||
+			/\bcaps\b/.test(lower) ||
+			/\bhealth\b/.test(lower) ||
+			/\belectric\b/.test(lower)
 		) {
 			return BUILDING_ROAD_CENTERS['Block 3'];
 		}
-		if (
-			lower.includes('block 4') ||
-			lower.includes('canteen') ||
-			lower.includes('gym') ||
-			lower.includes('nandhi') ||
-			lower.includes('lake view') ||
-			lower.includes('stationery') ||
-			lower.includes('mingo') ||
-			lower.includes('hostel')
-		) {
+		if (/\bblock\s*4\b/.test(lower) || lower.includes('south canteen')) {
 			return BUILDING_ROAD_CENTERS['Block 4'];
 		}
-		if (lower.includes('open auditorium') || lower.includes('auditorium')) {
-			return BUILDING_ROAD_CENTERS['Open Auditorium'];
-		}
+		if (lower.includes('open auditorium')) return BUILDING_ROAD_CENTERS['Open Auditorium'];
 		return coords;
+	}
+
+	function resolveOutdoorEntrance(coords, name = '') {
+		const lower = (name || '').toLowerCase();
+		if (/\bblock\s*1\b/.test(lower)) return BUILDING_OUTDOOR_ENTRANCES['Block 1'];
+		if (/\bblock\s*2\b/.test(lower)) return BUILDING_OUTDOOR_ENTRANCES['Block 2'];
+		if (
+			/\bblock\s*3\b/.test(lower) ||
+			/\bcaps\b/.test(lower) ||
+			/\bhealth\b/.test(lower) ||
+			/\belectric\b/.test(lower)
+		) {
+			return BUILDING_OUTDOOR_ENTRANCES['Block 3'];
+		}
+		if (/\bblock\s*4\b/.test(lower) || lower.includes('south canteen')) {
+			return BUILDING_OUTDOOR_ENTRANCES['Block 4'];
+		}
+		if (lower.includes('open auditorium')) return BUILDING_OUTDOOR_ENTRANCES['Open Auditorium'];
+		return coords;
+	}
+
+	/** Prefer the multi-door entrance with the shortest outdoor walkway path. */
+	function getOutdoorRouteOptions() {
+		const blockedCoordKeys = [];
+		for (const id of routeBlockState.blockedEntranceIds || []) {
+			const ent = getEntranceById(id);
+			if (ent?.coords) blockedCoordKeys.push(keyForCoord(ent.coords));
+		}
+		return {
+			blockedWalkwayIndices: routeBlockState.blockedWalkwayIndices || [],
+			blockedCoordKeys
+		};
+	}
+
+	function isEntranceBlocked(place, entranceId) {
+		const id = entranceId ? `entrance:${place}:${entranceId}` : `entrance:${place}`;
+		if ((routeBlockState.blockedEntranceIds || []).includes(id)) return true;
+		// Block 4 family shares door ids across Block 4 / Gym / South Canteen
+		if (entranceId) {
+			return (routeBlockState.blockedEntranceIds || []).some((bid) =>
+				bid.endsWith(`:${entranceId}`)
+			);
+		}
+		return (routeBlockState.blockedPlaces || []).some(
+			(p) => normalizeKey(p) === normalizeKey(place)
+		);
+	}
+
+	function normalizeKey(name) {
+		return String(name || '')
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, ' ')
+			.trim();
+	}
+
+	function isBlockCurrentlyActive(block, todayIso = new Date().toISOString().split('T')[0]) {
+		if (block.active === false) return false;
+		if (block.until && block.until < todayIso) return false;
+		return true;
+	}
+
+	function refreshBlockUserNotice(navigatingNow = false) {
+		if (!activeRouteBlocksList.length) {
+			routeBlockNotice = '';
+			campusBlockSummaries = [];
+			return;
+		}
+
+		campusBlockSummaries = activeRouteBlocksList.map((block) => ({
+			label: block.label || getBlockPreview(block.type, block.targetId)?.label || block.targetId,
+			reason: block.reason || '',
+			type: block.type
+		}));
+
+		const short = campusBlockSummaries
+			.slice(0, 2)
+			.map((item) => item.label)
+			.join(', ');
+		const extra =
+			campusBlockSummaries.length > 2 ? ` +${campusBlockSummaries.length - 2} more` : '';
+
+		routeBlockNotice = navigatingNow
+			? `Route adjusted — ${short}${extra} blocked on campus`
+			: `${campusBlockSummaries.length} path${campusBlockSummaries.length === 1 ? '' : 's'} blocked: ${short}${extra}`;
+	}
+
+	function syncBlockedLayersOnMap() {
+		if (!map || !map.getStyle || !map.getStyle()) return;
+
+		const features = [];
+		for (const idx of routeBlockState.blockedWalkwayIndices || []) {
+			const line = OUTDOOR_WALKWAYS[idx];
+			if (!line || line.length < 2) continue;
+			features.push({
+				type: 'Feature',
+				properties: { kind: 'road' },
+				geometry: { type: 'LineString', coordinates: line }
+			});
+		}
+		for (const id of routeBlockState.blockedEntranceIds || []) {
+			const ent = getEntranceById(id);
+			if (!ent?.coords) continue;
+			features.push({
+				type: 'Feature',
+				properties: { kind: 'entrance' },
+				geometry: { type: 'Point', coordinates: ent.coords }
+			});
+		}
+
+		const data = { type: 'FeatureCollection', features };
+		if (map.getSource('campus-blocked')) {
+			map.getSource('campus-blocked').setData(data);
+			return;
+		}
+
+		map.addSource('campus-blocked', { type: 'geojson', data });
+		map.addLayer({
+			id: 'campus-blocked-glow',
+			type: 'line',
+			source: 'campus-blocked',
+			filter: ['==', ['geometry-type'], 'LineString'],
+			paint: {
+				'line-color': '#ef4444',
+				'line-width': 8,
+				'line-opacity': 0.35,
+				'line-blur': 1
+			}
+		});
+		map.addLayer({
+			id: 'campus-blocked-line',
+			type: 'line',
+			source: 'campus-blocked',
+			filter: ['==', ['geometry-type'], 'LineString'],
+			paint: {
+				'line-color': '#dc2626',
+				'line-width': 4,
+				'line-opacity': 0.92,
+				'line-dasharray': [2, 1.5]
+			}
+		});
+		map.addLayer({
+			id: 'campus-blocked-point',
+			type: 'circle',
+			source: 'campus-blocked',
+			filter: ['==', ['geometry-type'], 'Point'],
+			paint: {
+				'circle-radius': 7,
+				'circle-color': '#dc2626',
+				'circle-stroke-width': 2,
+				'circle-stroke-color': '#ffffff'
+			}
+		});
+	}
+
+	function pickEntranceByOutdoorPath(locationName, fromCoords, fallback) {
+		const multi = getMultiEntrances(locationName);
+		if (!multi || !fromCoords) {
+			return resolveBestEntrance(locationName, fromCoords, fallback);
+		}
+		const opts = getOutdoorRouteOptions();
+		let best = null;
+		let bestLen = Infinity;
+		for (const entrance of multi) {
+			if (isEntranceBlocked(locationName, entrance.id)) continue;
+			const path = findOutdoorRoute(fromCoords, entrance.coords, opts);
+			if (!path || path.length < 2) continue;
+			let len = 0;
+			for (let i = 0; i < path.length - 1; i++) len += getDistance(path[i], path[i + 1]);
+			if (len < bestLen) {
+				bestLen = len;
+				best = entrance.coords;
+			}
+		}
+		if (best) return [...best];
+		// All doors blocked — fall back to any unblocked main pin
+		const main = resolveMainEntrance(locationName, fallback);
+		if (main && !opts.blockedCoordKeys.includes(keyForCoord(main))) return main;
+		return resolveBestEntrance(locationName, fromCoords, fallback);
 	}
 
 	export function navigateTo(targetCoords, locationName = 'Destination') {
 		if (!map) return;
-		const effectiveCoords = resolveBuildingCenter(targetCoords, locationName);
+
+		if (isDestinationBlockedByPlaces(locationName, routeBlockState.blockedPlaces || [])) {
+			const placeBlock = activeRouteBlocksList.find((b) => {
+				if (b.type !== 'place') return false;
+				const place = getPlaceById(b.targetId);
+				return place && isDestinationBlockedByPlaces(locationName, [place.place]);
+			});
+			const reason = placeBlock?.reason ? `\n\nReason: ${placeBlock.reason}` : '';
+			alert(`${locationName} is currently closed to navigation.${reason}`);
+			return;
+		}
+
+		const userPos = userMarker ? [userMarker.getLngLat().lng, userMarker.getLngLat().lat] : null;
+		const pinned =
+			pickEntranceByOutdoorPath(locationName, userPos, targetCoords) ||
+			resolveMainEntrance(locationName, targetCoords) ||
+			targetCoords;
+		const onIndoorCorridor =
+			userPos && getClosestCorridorPoint(userPos, CAMPUS_WALKWAY_CORRIDOR).dist < 45;
+		// Outside → outdoor entrances (Block 4: Block-3-side vs main-road via path length).
+		// Already on indoor corridor → keep corridor centers (Block 4 → Block-3-side door).
+		const effectiveCoords = onIndoorCorridor
+			? resolveBuildingCenter(pinned, locationName)
+			: /\bblock\s*4\b/.test((locationName || '').toLowerCase()) ||
+				  /south canteen|^gym$/i.test((locationName || '').trim())
+				? pinned
+				: resolveOutdoorEntrance(pinned, locationName);
 		currentDestinationName = locationName;
 		startNavigation(locationName);
 
@@ -458,7 +663,8 @@
 		map.on('load', () => {
 			loadCampusLayers();
 			startLiveTracking();
-			loadEventBanners();
+			// Non-blocking parallel fetches — map stays interactive while these resolve
+			Promise.all([loadEventBanners(), loadRouteBlocks()]).catch(() => {});
 
 			if (GOOGLE_3D_ENABLED) {
 				map.once('idle', async () => {
@@ -518,6 +724,7 @@
 		isNavigating = true;
 		showRecenterBtn = false;
 		showNavOverlay = true;
+		refreshBlockUserNotice(true);
 
 		dispatch('navigationStart', { name: locationName });
 
@@ -558,6 +765,7 @@
 		isNavigating = false;
 		showRecenterBtn = true;
 		showNavOverlay = false;
+		refreshBlockUserNotice(false);
 
 		dispatch('navigationEnd');
 
@@ -1207,25 +1415,18 @@
 			const name = feature.properties.name;
 			if (!name) return;
 
-			let targetCoords;
-			const dest = feature.properties.destination;
-
-			if (dest) {
-				try {
-					const parsedDest = typeof dest === 'string' ? JSON.parse(dest) : dest;
-					if (Array.isArray(parsedDest) && parsedDest.length >= 2) {
-						targetCoords = [Number(parsedDest[0]), Number(parsedDest[1])];
-					}
-				} catch (err) {
-					console.warn('Error parsing destination:', err);
-				}
+			let geometryFallback = null;
+			if (feature.geometry?.type === 'Polygon' && feature.geometry.coordinates?.[0]?.[0]) {
+				const firstCoord = feature.geometry.coordinates[0][0];
+				geometryFallback = Array.isArray(firstCoord) ? firstCoord.slice(0, 2) : firstCoord;
+			} else if (feature.geometry?.type === 'Point') {
+				geometryFallback = feature.geometry.coordinates.slice(0, 2);
 			}
 
-			if (!targetCoords) {
-				const coordinates = feature.geometry.coordinates[0];
-				const firstCoord = coordinates[0];
-				targetCoords = Array.isArray(firstCoord) ? firstCoord.slice(0, 2) : firstCoord;
-			}
+			const targetCoords =
+				resolveFeatureDestination(name, feature.properties.destination, geometryFallback) ||
+				geometryFallback;
+			if (!targetCoords) return;
 
 			dispatch('selectBuilding', {
 				name,
@@ -1402,6 +1603,30 @@
 		};
 	}
 
+	async function loadRouteBlocks() {
+		try {
+			const res = await fetch('/api/route-blocks');
+			if (!res.ok) return;
+			const data = await res.json();
+			activeRouteBlocksList = (data.blocks || []).filter(isBlockCurrentlyActive);
+			routeBlockState = resolveActiveBlocks(activeRouteBlocksList);
+			routeBlocksLoaded = true;
+			syncBlockedLayersOnMap();
+			refreshBlockUserNotice(isNavigating);
+			if ((routeBlockState.blockedWalkwayIndices || []).length > 0) {
+				// Invalidate cached routes that may use blocked segments
+				try {
+					const keys = Object.keys(localStorage).filter((k) => k.startsWith('caps-route-'));
+					keys.forEach((k) => localStorage.removeItem(k));
+				} catch {
+					/* ignore */
+				}
+			}
+		} catch (err) {
+			console.warn('Route blocks load failed (routing continues unblocked):', err);
+		}
+	}
+
 	async function loadEventBanners() {
 		if (!map) return;
 		try {
@@ -1409,11 +1634,17 @@
 			if (!res.ok) return;
 			const events = await res.json();
 			const today = new Date().toISOString().split('T')[0];
+			const nearEnd = (() => {
+				const [y, m, d] = today.split('-').map(Number);
+				const dt = new Date(Date.UTC(y, m - 1, d));
+				dt.setUTCDate(dt.getUTCDate() + 45);
+				return dt.toISOString().split('T')[0];
+			})();
 
-			// Group events by location coordinates
+			// Group near-future events by location coordinates
 			const groups = {};
 			for (const event of events) {
-				if (event.date < today) continue;
+				if (!event.date || event.date < today || event.date > nearEnd) continue;
 
 				const coords =
 					event.location?.coordinates ||
@@ -1605,13 +1836,13 @@
 		try {
 			const lowerName = (destinationName || '').toLowerCase();
 
-			// Full connected corridor path from Block 1 -> Block 2 -> Block 3 -> Block 4 -> Road Entry
+			// Full connected indoor corridor path from Block 1 -> Block 2 -> Block 3 -> Block 4 -> Road Entry
 			const fullCorridorPath = [...CAMPUS_WALKWAY_CORRIDOR, ...UNMAPPED_ROAD_B3_B4.slice(1)];
 
 			const startCorridor = getClosestCorridorPoint(start, fullCorridorPath);
 			const endCorridor = getClosestCorridorPoint(end, fullCorridorPath);
 
-			const isCorridorDest =
+			const isCorridorNamedDest =
 				lowerName.includes('block 1') ||
 				lowerName.includes('block 2') ||
 				lowerName.includes('block 3') ||
@@ -1619,13 +1850,13 @@
 				lowerName.includes('health') ||
 				lowerName.includes('caps') ||
 				lowerName.includes('electric') ||
-				lowerName.includes('student center') ||
-				endCorridor.dist < 50;
+				lowerName.includes('student center');
 
-			// DIRECT CORRIDOR ROUTING:
-			// If user is near the corridor (< 70m) and destination is on the corridor (Block 1 - 4),
-			// directly route straight along the corridor walkway without detour!
-			if (startCorridor.dist < 70 && isCorridorDest) {
+			// Indoor corridor ONLY when walker is already on it (block-to-block indoors).
+			// Coming from Devdan / Architecture / roads must NOT be forced through buildings.
+			const bothOnIndoorCorridor = startCorridor.dist < 45 && endCorridor.dist < 45;
+
+			if (bothOnIndoorCorridor && isCorridorNamedDest) {
 				let subPath;
 				if (startCorridor.idx <= endCorridor.idx) {
 					subPath = fullCorridorPath.slice(startCorridor.idx, endCorridor.idx + 1);
@@ -1648,31 +1879,20 @@
 				return;
 			}
 
-			// For external start positions approaching the corridor:
-			let targetEnd = end;
-			let isCorridorOverride = false;
-			let originalEnd = end;
-
-			if (isCorridorDest) {
-				// Pick the closest corridor entry to the start position
-				const distToNorth = getDistance(start, fullCorridorPath[0]);
-				const distToSouth = getDistance(start, [77.4388, 12.86215]);
-
-				if (distToNorth <= distToSouth) {
-					targetEnd = fullCorridorPath[0]; // Enter from Block 1 side
-				} else {
-					targetEnd = [77.4388, 12.86215]; // Enter from South road side
-				}
-				isCorridorOverride = true;
+			// Prefer outdoor walkways for normal campus trips (never cut through buildings).
+			const outdoorPath = findOutdoorRoute(start, end, getOutdoorRouteOptions());
+			if (outdoorPath && outdoorPath.length >= 2) {
+				setCachedRoute(start, end, outdoorPath);
+				drawRoute(outdoorPath, fitToRoute);
+				return;
 			}
+
+			// Fallback: Ola walking directions to the outdoor destination (no indoor-corridor stitch).
+			const targetEnd = end;
 
 			const cachedRoute = getCachedRoute(start, targetEnd);
 			if (cachedRoute) {
-				let finalCoords = [...cachedRoute];
-				if (isCorridorOverride) {
-					finalCoords = stitchCorridorToDestination(finalCoords, originalEnd, fullCorridorPath);
-				}
-				drawRoute(finalCoords, fitToRoute);
+				drawRoute([...cachedRoute], fitToRoute);
 				return;
 			}
 
@@ -1711,15 +1931,11 @@
 				return;
 			}
 
-			if (isCorridorOverride) {
-				rawCoords = stitchCorridorToDestination(rawCoords, originalEnd, fullCorridorPath);
-			} else {
-				if (end && Array.isArray(end) && end.length >= 2) {
-					const lastPt = rawCoords[rawCoords.length - 1];
-					const isDiff =
-						Math.abs(lastPt[0] - end[0]) > 0.000001 || Math.abs(lastPt[1] - end[1]) > 0.000001;
-					if (isDiff) rawCoords.push(end);
-				}
+			if (end && Array.isArray(end) && end.length >= 2) {
+				const lastPt = rawCoords[rawCoords.length - 1];
+				const isDiff =
+					Math.abs(lastPt[0] - end[0]) > 0.000001 || Math.abs(lastPt[1] - end[1]) > 0.000001;
+				if (isDiff) rawCoords.push(end);
 			}
 
 			setCachedRoute(start, targetEnd, rawCoords);
@@ -1861,7 +2077,7 @@
 	}
 </script>
 
-<div class="map-shell">
+<div class="map-shell" class:mobile-nav={isNavigating}>
 	<div id="map"></div>
 
 	<FloorPlan
@@ -1876,6 +2092,15 @@
 			<span class="exit-indoor-icon">✕</span>
 			<span class="exit-indoor-text">Exit map view</span>
 		</button>
+	{/if}
+
+	{#if campusBlockSummaries.length > 0 && !showFloorPlan && !isNavigating}
+		<div class="campus-blocks-chip" role="status" aria-live="polite">
+			<span class="chip-icon" aria-hidden="true">🚧</span>
+			<span class="chip-text">
+				{campusBlockSummaries.length} blocked on campus
+			</span>
+		</div>
 	{/if}
 </div>
 
@@ -1959,6 +2184,59 @@
 
 	.recenter-btn:active {
 		transform: scale(0.9);
+	}
+
+	.campus-blocks-chip {
+		position: absolute;
+		left: 12px;
+		bottom: 52px;
+		z-index: 998;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 12px;
+		border-radius: 999px;
+		background: rgba(255, 247, 237, 0.95);
+		border: 1px solid #fed7aa;
+		color: #9a3412;
+		font-size: 12px;
+		font-weight: 700;
+		box-shadow: 0 6px 18px rgba(154, 52, 18, 0.15);
+		backdrop-filter: blur(8px);
+		-webkit-backdrop-filter: blur(8px);
+		pointer-events: none;
+		max-width: calc(100% - 80px);
+	}
+
+	.campus-blocks-chip .chip-icon {
+		font-size: 14px;
+		line-height: 1;
+	}
+
+	.campus-blocks-chip .chip-text {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	@media (max-width: 768px) {
+		.campus-blocks-chip {
+			left: 10px;
+			bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+			font-size: 11px;
+			padding: 7px 10px;
+			max-width: calc(100% - 24px);
+		}
+
+		:global(.maplibregl-ctrl-bottom-left),
+		:global(.maplibregl-ctrl-bottom-right) {
+			margin-bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+		}
+
+		.map-shell.mobile-nav :global(.maplibregl-ctrl-bottom-left),
+		.map-shell.mobile-nav :global(.maplibregl-ctrl-bottom-right) {
+			margin-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+		}
 	}
 
 	@media (max-width: 768px) {

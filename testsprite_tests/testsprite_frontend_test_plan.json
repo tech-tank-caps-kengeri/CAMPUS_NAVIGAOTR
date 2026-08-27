@@ -1,0 +1,1715 @@
+[
+  {
+    "id": "TC001",
+    "title": "Search for a campus place and start walking navigation",
+    "description": "This verifies that a visitor can search for a campus destination, open its details, and begin walking navigation to it.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the search field with a campus destination name"
+      },
+      {
+        "type": "action",
+        "description": "Select a matching search result"
+      },
+      {
+        "type": "action",
+        "description": "Start walking navigation to the selected destination"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify destination details are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify walking navigation guidance is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC002",
+    "title": "Start walking navigation to a searched campus place",
+    "description": "This verifies a visitor can search for a campus place, open it on the map, and start walking navigation with live trip guidance.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Focus the search field"
+      },
+      {
+        "type": "action",
+        "description": "Type a campus venue name"
+      },
+      {
+        "type": "action",
+        "description": "Select a matching search result"
+      },
+      {
+        "type": "action",
+        "description": "Choose walking navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify live distance, ETA, and next turn guidance are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the navigation state is active"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC003",
+    "title": "Follow live navigation guidance until arrival",
+    "description": "This verifies that a visitor can follow turn-by-turn guidance on an active route and see the arrival state when reaching the destination.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Search for a campus destination"
+      },
+      {
+        "type": "action",
+        "description": "Select the destination from the search results"
+      },
+      {
+        "type": "action",
+        "description": "Start walking navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify live distance and ETA guidance are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an arrival celebration is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC004",
+    "title": "Recenter the map during active navigation",
+    "description": "This verifies a user can recenter the map on their current location while walking navigation is active.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Focus the search field"
+      },
+      {
+        "type": "action",
+        "description": "Type a campus venue name"
+      },
+      {
+        "type": "action",
+        "description": "Select a matching search result"
+      },
+      {
+        "type": "action",
+        "description": "Choose walking navigation"
+      },
+      {
+        "type": "action",
+        "description": "Recenter the map on current location"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the map recenters on the current location"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify live navigation guidance remains visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC005",
+    "title": "Stop an active walking route",
+    "description": "This verifies a user can stop an in-progress walking route and return to the non-navigation map state.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Focus the search field"
+      },
+      {
+        "type": "action",
+        "description": "Type a campus venue name"
+      },
+      {
+        "type": "action",
+        "description": "Select a matching search result"
+      },
+      {
+        "type": "action",
+        "description": "Choose walking navigation"
+      },
+      {
+        "type": "action",
+        "description": "Stop active navigation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the active trip guidance is no longer displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the destination remains available on the map"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC006",
+    "title": "Browse events and navigate to an event venue",
+    "description": "This verifies that a visitor can open the events sidebar, choose a live or upcoming event, and start navigation to its venue.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the events sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Select a live or upcoming event"
+      },
+      {
+        "type": "action",
+        "description": "Start walking navigation to the event venue"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify event details are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify walking navigation guidance is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC007",
+    "title": "Create a new campus event and see it in the public events list",
+    "description": "This verifies that an authenticated admin can create an event and then see it appear in the public events experience.",
+    "category": "Event Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the events management tab"
+      },
+      {
+        "type": "action",
+        "description": "Add a new event"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the event title, description, date, time, and location"
+      },
+      {
+        "type": "action",
+        "description": "Search for and select a predefined campus location"
+      },
+      {
+        "type": "action",
+        "description": "Submit the event form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the events sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the new event appears in the public events list"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC008",
+    "title": "Arrive at the destination and see celebration state",
+    "description": "This verifies a user can complete walking navigation and see the arrival confirmation state.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Focus the search field"
+      },
+      {
+        "type": "action",
+        "description": "Type a campus venue name"
+      },
+      {
+        "type": "action",
+        "description": "Select a matching search result"
+      },
+      {
+        "type": "action",
+        "description": "Choose walking navigation"
+      },
+      {
+        "type": "action",
+        "description": "Wait for arrival at the destination"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an arrival celebration is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify navigation is marked complete"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC009",
+    "title": "Search by typing and submit with Enter",
+    "description": "This verifies that a visitor can use type-ahead search and then search by pressing Enter to reach a campus place.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Type a campus place name into the search field"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify type-ahead search results are displayed"
+      },
+      {
+        "type": "action",
+        "description": "Press Enter in the search field"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the matching destination is selected"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC010",
+    "title": "Create a staff user with a role",
+    "description": "This test verifies that an admin can add a new staff account and see it appear in the users list.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the login field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the dashboard link"
+      },
+      {
+        "type": "action",
+        "description": "Open the Users tab"
+      },
+      {
+        "type": "action",
+        "description": "Click Add User"
+      },
+      {
+        "type": "action",
+        "description": "Fill in a unique username"
+      },
+      {
+        "type": "action",
+        "description": "Fill in a valid password"
+      },
+      {
+        "type": "action",
+        "description": "Select an admin role"
+      },
+      {
+        "type": "action",
+        "description": "Submit the user form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the new user appears in the users list"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC011",
+    "title": "Browse live events and start navigation to an event venue",
+    "description": "A visitor can open the events sidebar, browse live or upcoming events, and start walking navigation to the selected event venue.",
+    "category": "Events Sidebar",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the events sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Browse the live and upcoming events"
+      },
+      {
+        "type": "action",
+        "description": "Select an event"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify destination details are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify walking navigation is started"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC012",
+    "title": "Block access to the admin dashboard without signing in",
+    "description": "This verifies an unauthenticated visitor cannot use protected admin dashboard management pages.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin/dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify access to the protected dashboard is blocked"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the sign-in page or access restriction is shown"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC013",
+    "title": "Stop navigation from the trip sheet",
+    "description": "This verifies that a visitor can end an active walking session and return to the normal map state.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Search for a campus destination"
+      },
+      {
+        "type": "action",
+        "description": "Select the destination from the search results"
+      },
+      {
+        "type": "action",
+        "description": "Start walking navigation"
+      },
+      {
+        "type": "action",
+        "description": "Stop navigation from the trip sheet"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the navigation guidance is dismissed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the destination details are no longer shown in the trip sheet"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC014",
+    "title": "Keep the dashboard available after sign in",
+    "description": "This test verifies that an authenticated admin can reach the dashboard and continue managing users after logging in.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the login field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the dashboard link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin dashboard is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the Users management area is available"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC015",
+    "title": "Open a destination deep link on the correct map state",
+    "description": "This verifies a user can land on a deep-linked destination and immediately see the correct focused map state.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to / with a destination deep link"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the requested destination is focused on the map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify destination details are available"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC016",
+    "title": "Browse live or upcoming events from the main map",
+    "description": "This verifies a visitor can open the events sidebar and navigate from an event to its venue on the map.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the events sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify events are displayed in the sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Select a live or upcoming event"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the map focuses on the event venue"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC017",
+    "title": "Edit an existing campus event and see the updated listing",
+    "description": "This verifies that an authenticated admin can update an existing event and see the revised event reflected in the dashboard list.",
+    "category": "Event Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the events management tab"
+      },
+      {
+        "type": "action",
+        "description": "Edit an existing event"
+      },
+      {
+        "type": "action",
+        "description": "Update the event details"
+      },
+      {
+        "type": "action",
+        "description": "Submit the changes"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated event appears in the events list"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC018",
+    "title": "Sign in to the admin dashboard",
+    "description": "A staff member can sign in and reach the protected admin dashboard after submitting valid credentials.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin dashboard is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify protected admin content is visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC019",
+    "title": "Edit a staff user's details",
+    "description": "This test verifies that an admin can update an existing staff account and see the changes reflected in the list.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the login field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the dashboard link"
+      },
+      {
+        "type": "action",
+        "description": "Open the Users tab"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing user to edit"
+      },
+      {
+        "type": "action",
+        "description": "Update the user's details or role"
+      },
+      {
+        "type": "action",
+        "description": "Submit the changes"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated user appears in the users list"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC020",
+    "title": "Search for a place and open the matching result",
+    "description": "This verifies a user can use type-ahead search to find a campus place and center the map on the selected result.",
+    "category": "Location Search",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Focus the search field"
+      },
+      {
+        "type": "action",
+        "description": "Type a building or venue name"
+      },
+      {
+        "type": "action",
+        "description": "Select a filtered result"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected location is shown on the map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify destination details are available"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC021",
+    "title": "Explore a campus block and open a sub-venue",
+    "description": "This verifies that a visitor can select a campus block and drill into its sub-venues from the map experience.",
+    "category": "Campus Map Navigation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Search for a campus block"
+      },
+      {
+        "type": "action",
+        "description": "Select the campus block from the results"
+      },
+      {
+        "type": "action",
+        "description": "Open the block explorer"
+      },
+      {
+        "type": "action",
+        "description": "Select a sub-venue inside the block"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify sub-venue details are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected block remains active on the map"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC022",
+    "title": "Access the protected dashboard from a signed-in session",
+    "description": "A signed-in staff member can open the protected admin dashboard route and see admin-only content.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the admin dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin dashboard is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify admin-only navigation is visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC023",
+    "title": "Deactivate a staff user",
+    "description": "This test verifies that an admin can deactivate an existing staff account and that it is removed or disabled in the users list.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the login field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the dashboard link"
+      },
+      {
+        "type": "action",
+        "description": "Open the Users tab"
+      },
+      {
+        "type": "action",
+        "description": "Select an existing user to deactivate"
+      },
+      {
+        "type": "action",
+        "description": "Deactivate the user"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user is removed or disabled in the users list"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC024",
+    "title": "Stop navigation from the trip sheet after selecting an event",
+    "description": "A visitor can stop active navigation from the trip sheet after starting directions from an event listing.",
+    "category": "Events Sidebar",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the events sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Select an event"
+      },
+      {
+        "type": "action",
+        "description": "Stop navigation from the trip sheet"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify navigation is stopped"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the map returns to a non-navigation state"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC025",
+    "title": "Log in to the admin dashboard",
+    "description": "This verifies that staff can sign in with valid credentials and reach the authenticated admin dashboard.",
+    "category": "Admin Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin dashboard is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC026",
+    "title": "Explore sub-venues within a campus block",
+    "description": "This verifies a user can open a campus block and browse its sub-venues before choosing a specific place.",
+    "category": "Sub-Venue Explorer",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Select a campus block"
+      },
+      {
+        "type": "action",
+        "description": "Browse the listed sub-venues"
+      },
+      {
+        "type": "action",
+        "description": "Choose a sub-venue"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected sub-venue is focused on the map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify destination details for the sub-venue are displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC027",
+    "title": "Delete an existing campus event",
+    "description": "This verifies that an authenticated admin can delete an event and see it removed from the dashboard list.",
+    "category": "Event Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the events management tab"
+      },
+      {
+        "type": "action",
+        "description": "Delete an existing event"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the event is removed from the events list"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC028",
+    "title": "Create a campus event as an admin",
+    "description": "This verifies an authenticated admin can add a new campus event and see it in the dashboard afterward.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the events management section"
+      },
+      {
+        "type": "action",
+        "description": "Create a new campus event with valid details"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the new event appears in the event list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the event is available for public browsing"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC029",
+    "title": "Search with Enter to jump to a matching location",
+    "description": "This verifies a user can enter a venue name and use Enter to search directly to the matching location.",
+    "category": "Location Search",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Focus the search field"
+      },
+      {
+        "type": "action",
+        "description": "Type a venue name"
+      },
+      {
+        "type": "action",
+        "description": "Press Enter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the matching location is shown on the map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the location details panel is visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC030",
+    "title": "Open the full-screen campus map",
+    "description": "A visitor can open the dedicated full-screen map view and use it as the main map experience without sidebar chrome.",
+    "category": "Full-Screen Map",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the full-screen campus map is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify sidebar chrome is not visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC031",
+    "title": "Update an existing campus event as an admin",
+    "description": "This verifies an authenticated admin can edit an existing campus event and see the updated record in the dashboard.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the events management section"
+      },
+      {
+        "type": "action",
+        "description": "Edit an existing campus event"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated event details are shown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated event remains in the list"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC032",
+    "title": "Access the protected dashboard after signing in",
+    "description": "This verifies an authenticated staff member can open the protected admin dashboard route after logging in.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the admin dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard content is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify admin management sections are visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC033",
+    "title": "Pan and zoom on the full-screen map",
+    "description": "A visitor can pan and zoom the dedicated map view to inspect campus areas.",
+    "category": "Full-Screen Map",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /map"
+      },
+      {
+        "type": "action",
+        "description": "Pan the map"
+      },
+      {
+        "type": "action",
+        "description": "Zoom the map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the map remains visible after interaction"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the map view responds to pan and zoom"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC034",
+    "title": "Open the full-screen map without sidebar chrome",
+    "description": "This verifies that a visitor can switch to the full-screen map view and use it without the main sidebar layout.",
+    "category": "Full-screen Map",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /map"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the full-screen map is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the main sidebar chrome is not displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC035",
+    "title": "Open the events sidebar and keep browsing on mobile",
+    "description": "A visitor on a small screen can open the events sidebar, browse events, and minimize the sidebar to return focus to the map.",
+    "category": "Events Sidebar",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Open the events sidebar"
+      },
+      {
+        "type": "action",
+        "description": "Browse the live and upcoming events"
+      },
+      {
+        "type": "action",
+        "description": "Minimize the sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the map remains visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the events sidebar is collapsed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC036",
+    "title": "Switch a supported building into indoor floor plan mode",
+    "description": "This verifies that a visitor can enter and exit indoor mode for a supported building and see a room or amenity on the floor plan.",
+    "category": "Full-screen Map",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /map"
+      },
+      {
+        "type": "action",
+        "description": "Select a supported building"
+      },
+      {
+        "type": "action",
+        "description": "Enter indoor floor plan mode"
+      },
+      {
+        "type": "action",
+        "description": "Select a room or amenity"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify indoor floor plan details are displayed"
+      },
+      {
+        "type": "action",
+        "description": "Exit indoor floor plan mode"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the outdoor map view is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC037",
+    "title": "Enter indoor mode for a supported building and select a room",
+    "description": "A visitor can enter indoor mode for a supported building, choose a room on the floor plan, and see the selected room context.",
+    "category": "Indoor Floor Plans",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Enter indoor mode for a supported building"
+      },
+      {
+        "type": "action",
+        "description": "Select a room on the floor plan"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify indoor floor plan mode is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected room context is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC038",
+    "title": "Delete a campus event as an admin",
+    "description": "This verifies an authenticated admin can delete a campus event and no longer see it in the dashboard list.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the events management section"
+      },
+      {
+        "type": "action",
+        "description": "Delete an existing campus event"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the event no longer appears in the event list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a deletion confirmation is visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC039",
+    "title": "Exit indoor mode and return to the outdoor map",
+    "description": "A visitor can leave indoor mode and return to the normal outdoor campus map.",
+    "category": "Indoor Floor Plans",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Enter indoor mode for a supported building"
+      },
+      {
+        "type": "action",
+        "description": "Exit indoor mode"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the outdoor map is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify indoor controls are no longer visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC040",
+    "title": "Add a staff user with a role",
+    "description": "This verifies an authenticated admin can create a staff account and assign it a role from the users section.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the users management section"
+      },
+      {
+        "type": "action",
+        "description": "Create a new staff user with a role"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the new user appears in the user list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the assigned role is shown"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC041",
+    "title": "Update an existing staff user role",
+    "description": "This verifies an authenticated admin can update a staff account and see the new role reflected in the dashboard.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the users management section"
+      },
+      {
+        "type": "action",
+        "description": "Edit an existing staff user"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user changes are shown in the list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated role is displayed"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC042",
+    "title": "Close the sub-venue popup without navigating",
+    "description": "This verifies a user can dismiss the sub-venue explorer and stay on the main campus map.",
+    "category": "Sub-Venue Explorer",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "action",
+        "description": "Select a campus block"
+      },
+      {
+        "type": "action",
+        "description": "Close the sub-venue popup"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the popup is dismissed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the main map remains visible"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC043",
+    "title": "Show an invalid login message for bad credentials",
+    "description": "This verifies that staff see a login error when entering invalid credentials and remain on the admin login page.",
+    "category": "Admin Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with invalid credentials"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with invalid credentials"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an invalid credentials message is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin login page remains displayed"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC044",
+    "title": "Show validation for an invalid admin login attempt",
+    "description": "This verifies the admin login form rejects invalid credentials and keeps the user on the sign-in page.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with an invalid value"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with an invalid value"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a login validation error is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the sign-in page remains visible"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC045",
+    "title": "Reject invalid admin credentials",
+    "description": "A staff member sees a validation or authentication error when submitting invalid login credentials and remains on the admin login page.",
+    "category": "Admin Dashboard",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the username field with invalid-user"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with invalid-password"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a login error message is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin login page remains visible"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC046",
+    "title": "Reject an invalid admin login",
+    "description": "This test verifies that invalid admin credentials are rejected and the user remains on the sign-in page with an error state.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the login field with invalid credentials"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with invalid credentials"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a login error is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the admin dashboard is not shown"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC047",
+    "title": "Create an area in the editor and export its GeoJSON",
+    "description": "This verifies a user can draw an area in the editor and export the resulting GeoJSON locally.",
+    "category": "Area Editor",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Draw a new campus area polygon"
+      },
+      {
+        "type": "action",
+        "description": "Assign a valid name and color"
+      },
+      {
+        "type": "action",
+        "description": "Export the drawn area as GeoJSON"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the exported area data is available locally"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the drawn area remains visible in the editor"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC048",
+    "title": "Prevent unauthorized dashboard access",
+    "description": "This test verifies that a signed-out visitor cannot open the protected admin dashboard and is shown an access control state instead.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /admin/dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard is not shown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an access control or sign-in prompt is visible"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC049",
+    "title": "Validate required area fields in the editor",
+    "description": "This verifies the editor shows validation when a new area is missing required name or color information.",
+    "category": "Area Editor",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Draw a new campus area polygon"
+      },
+      {
+        "type": "action",
+        "description": "Leave the required name or color empty"
+      },
+      {
+        "type": "action",
+        "description": "Attempt to save the area"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a validation error is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the area is not saved"
+      }
+    ],
+    "priority": "Low"
+  }
+]

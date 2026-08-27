@@ -1,0 +1,61 @@
+{
+	"apiUrl": "https://gitlab.com",
+	"activeProject": {
+		"id": 85695398,
+		"path": "techtank.capskengeri-group/Campus-Navigator-campus",
+		"webUrl": "https://gitlab.com/techtank.capskengeri-group/Campus-Navigator-campus",
+		"registryImage": "registry.gitlab.com/techtank.capskengeri-group/campus-navigator-campus",
+		"namespace": {
+			"id": 129654430,
+			"path": "techtank.capskengeri-group",
+			"webUrl": "https://gitlab.com/groups/techtank.capskengeri-group",
+			"observeSetupUrl": "https://gitlab.com/groups/techtank.capskengeri-group/-/observe/setup",
+			"observeServicesUrl": "https://gitlab.com/groups/techtank.capskengeri-group/-/observe/services",
+			"serviceAccountsUrl": "https://gitlab.com/groups/techtank.capskengeri-group/-/observe/service_accounts"
+		}
+	},
+	"legacyRemoteProject": {
+		"id": 81972467,
+		"path": "campus-navigator/Campus-Navigator-campus",
+		"webUrl": "https://gitlab.com/campus-navigator/Campus-Navigator-campus",
+		"archived": true,
+		"namespace": {
+			"id": 130359062,
+			"path": "campus-navigator",
+			"webUrl": "https://gitlab.com/groups/campus-navigator"
+		}
+	},
+	"observability": {
+		"serviceName": "campus-navigator",
+		"o11yBaseUrl": "https://129654430.gitlab-o11y.com",
+		"tracesEndpoint": "https://129654430.gitlab-o11y.com/v1/traces",
+		"metricsEndpoint": "https://129654430.gitlab-o11y.com/v1/metrics",
+		"logsEndpoint": "https://129654430.gitlab-o11y.com/v1/logs",
+		"healthEndpoint": "https://129654430.gitlab-o11y.com/api/v1/health",
+		"ui": {
+			"services": "https://gitlab.com/groups/techtank.capskengeri-group/-/observe/services",
+			"dashboards": "https://129654430.gitlab-o11y.com/dashboards",
+			"traces": "https://129654430.gitlab-o11y.com/traces",
+			"metrics": "https://129654430.gitlab-o11y.com/metrics",
+			"logs": "https://129654430.gitlab-o11y.com/logs",
+			"alerts": "https://129654430.gitlab-o11y.com/alerts",
+			"serviceAccounts": "https://gitlab.com/groups/techtank.capskengeri-group/-/observe/service_accounts"
+		},
+		"serviceAccount": {
+			"name": "prod-server",
+			"id": "01a04498-6519-76e0-b2b5-588b75037794",
+			"email": "prod-server@gitlab-o11y.service-account",
+			"keysUrl": "https://gitlab.com/groups/techtank.capskengeri-group/-/observe/service_accounts/01a04498-6519-76e0-b2b5-588b75037794/keys"
+		},
+		"dashboards": [
+			{
+				"name": "Campus Navigator APM",
+				"file": "config/o11y/dashboards/campus-navigator-apm.json",
+				"source": "config/o11y/dashboards/signoz-apm-template-source.json"
+			}
+		],
+		"authHeader": "SIGNOZ-API-KEY",
+		"signals": ["traces", "metrics", "logs"],
+		"notes": "Create a key on prod-server and set GITLAB_O11Y_SERVICE_ACCOUNT_KEY, then run npm run setup:gitlab-o11y and npm run import:o11y-dashboards"
+	}
+}
