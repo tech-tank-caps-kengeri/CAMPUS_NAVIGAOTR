@@ -1,6 +1,15 @@
 import crypto from 'crypto';
-import { verifyAdminFromDB, getRedisClient } from './db.js';
+import { verifyAdminFromDB, getRedisClient, getUserByUsername } from './db.js';
 import { env } from '$env/dynamic/private';
+import {
+	resolveUserPermissions,
+	userCanManageRoutes,
+	userCanEditEvent,
+	userCanCreateEvents
+} from './permissions.js';
+import { createLogger } from './logger.js';
+
+const log = createLogger('auth');
 
 const JWT_SECRET = env.JWT_SECRET || process.env.JWT_SECRET || 'capsnavigator-super-secret-jwt-key-2026-secure';
 
@@ -89,9 +98,15 @@ export async function authenticate(cookies) {
             if (redis) {
                 const sessionData = await redis.get(`refreshtoken:${refreshToken}`);
                 if (sessionData) {
-                    const { username, role } = JSON.parse(sessionData);
-                    // Re-sign new access token
-                    const newAccessToken = signJwt({ username, role }, 900); // 15 mins
+                    const session = JSON.parse(sessionData);
+                    const newAccessToken = signJwt(
+                        {
+                            username: session.username,
+                            role: session.role,
+                            permissions: resolveUserPermissions(session.role, session.permissions)
+                        },
+                        900
+                    );
                     
                     cookies.set('accessToken', newAccessToken, {
                         path: '/',
@@ -101,11 +116,15 @@ export async function authenticate(cookies) {
                         maxAge: 15 * 60 // 15 mins
                     });
                     
-                    return { username, role };
+                    return {
+                        username: session.username,
+                        role: session.role,
+                        permissions: resolveUserPermissions(session.role, session.permissions)
+                    };
                 }
             }
         } catch (error) {
-            console.error('Refresh token auth failed:', error);
+            log.error('Refresh token auth failed', { err: error });
         }
     }
 
@@ -122,8 +141,10 @@ export async function verifyCredentials(username, password) {
 /**
  * Create a new session for admin
  */
-export async function createSession(cookies, username, role) {
-    const accessToken = signJwt({ username, role }, 900); // 15 min access
+export async function createSession(cookies, username, role, permissions = {}) {
+    const normalizedPermissions = resolveUserPermissions(role, permissions);
+    const sessionPayload = { username, role, permissions: normalizedPermissions };
+    const accessToken = signJwt(sessionPayload, 900);
     const refreshToken = crypto.randomBytes(32).toString('hex');
     
     try {
@@ -131,12 +152,12 @@ export async function createSession(cookies, username, role) {
         if (redis) {
             await redis.set(
                 `refreshtoken:${refreshToken}`, 
-                JSON.stringify({ username, role }), 
-                { EX: 7 * 24 * 60 * 60 } // 7 days
+                JSON.stringify(sessionPayload), 
+                { EX: 7 * 24 * 60 * 60 }
             );
         }
     } catch (error) {
-        console.error('Failed to save refresh token in Redis:', error);
+        log.error('Failed to save refresh token in Redis', { username, err: error });
     }
 
     // Set Access Token Cookie
@@ -190,7 +211,7 @@ export async function deleteSession(cookies) {
                     await redis.del(`refreshtoken:${refreshToken}`);
                 }
             } catch (error) {
-                console.error('Failed to delete refresh token from Redis:', error);
+                log.error('Failed to delete refresh token from Redis', { err: error });
             }
         }
         cookies.delete('accessToken', { path: '/' });
@@ -222,4 +243,39 @@ export async function hasRole(cookies, requiredRoles = []) {
     if (!user) return false;
     if (requiredRoles.length === 0) return true;
     return requiredRoles.includes(user.role);
+}
+
+export async function getAuthenticatedUser(cookies) {
+    const session = await authenticate(cookies);
+    if (!session) return null;
+
+    const profile = await getUserByUsername(session.username);
+    if (profile) {
+        return {
+            username: profile.username,
+            role: profile.role,
+            permissions: resolveUserPermissions(profile.role, profile.permissions)
+        };
+    }
+
+    return {
+        username: session.username,
+        role: session.role,
+        permissions: resolveUserPermissions(session.role, session.permissions)
+    };
+}
+
+export async function canManageRoutes(cookies) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanManageRoutes(user);
+}
+
+export async function canEditEvent(cookies, eventId) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanEditEvent(user, eventId);
+}
+
+export async function canCreateEvents(cookies) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanCreateEvents(user);
 }

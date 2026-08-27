@@ -3,8 +3,13 @@ stages:
   - deploy
 
 variables:
-  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
   IMAGE_NAME: $CI_REGISTRY_IMAGE
+  OTEL_SERVICE_NAME: campus-navigator
+  GITLAB_PROJECT_ID: "85695398"
+  GITLAB_NAMESPACE_ID: "129654430"
+  # Runtime OTLP endpoint/token come from CI/CD variables or Kubernetes secret campus-navigator-env.
+  # See docs/gitlab-observability.md and run: npm run setup:gitlab-o11y
 
 build:
   stage: build
@@ -38,6 +43,7 @@ deploy:
 
   script:
     - kubectl set image deployment/campus-navigator campus-navigator="$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" -n campus-navigator
+    - kubectl set env deployment/campus-navigator OTEL_SERVICE_VERSION="$CI_COMMIT_SHORT_SHA" GITLAB_PROJECT_ID="$GITLAB_PROJECT_ID" GITLAB_NAMESPACE_ID="$GITLAB_NAMESPACE_ID" GITLAB_PROJECT_PATH="$CI_PROJECT_PATH" -n campus-navigator
 
   only:
     - main

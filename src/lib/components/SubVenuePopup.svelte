@@ -2,6 +2,8 @@
 	import { onMount, createEventDispatcher } from 'svelte';
 	import { fade, slide } from 'svelte/transition';
 	import { BUILDING_FLOORS } from '$lib/indoor-data.js';
+	import { isNearFutureEvent } from '$lib/event-utils.js';
+	import EventPocCall from '$lib/components/EventPocCall.svelte';
 
 	const dispatch = createEventDispatcher();
 
@@ -77,29 +79,32 @@
 		}
 	});
 
-	// Matching events inside this block or subvenue
-	$: activeEvents = events.filter((event) => {
-		const venueName = event.location?.name || event.venue;
-		if (!venueName) return false;
+	// Matching near-future events inside this block or subvenue (hide past / far-future)
+	$: activeEvents = events
+		.filter((event) => {
+			if (!isNearFutureEvent(event)) return false;
+			const venueName = event.location?.name || event.venue;
+			if (!venueName) return false;
 
-		const venueLower = venueName.toLowerCase();
-		const blockLower = blockName.toLowerCase();
-		
-		// If highlighted venue is selected, check if it matches the event venue specifically
-		if (highlightedVenue) {
-			const highlightLower = highlightedVenue.toLowerCase();
-			return venueLower.includes(highlightLower) && 
-			       (venueLower.includes(blockLower) || 
-			        (blockLower.includes('devdan') && venueLower.includes('devdan')) || 
-			        (blockLower.includes('devadan') && venueLower.includes('devdan')));
-		}
-		
-		// Otherwise check if it matches the general block name
-		if (blockLower === 'devdan block' || blockLower === 'devadan block') {
-			return venueLower.includes('devdan') || venueLower.includes('devadan');
-		}
-		return venueLower.includes(blockLower);
-	});
+			const venueLower = venueName.toLowerCase();
+			const blockLower = blockName.toLowerCase();
+
+			if (highlightedVenue) {
+				const highlightLower = highlightedVenue.toLowerCase();
+				return (
+					venueLower.includes(highlightLower) &&
+					(venueLower.includes(blockLower) ||
+						(blockLower.includes('devdan') && venueLower.includes('devdan')) ||
+						(blockLower.includes('devadan') && venueLower.includes('devdan')))
+				);
+			}
+
+			if (blockLower === 'devdan block' || blockLower === 'devadan block') {
+				return venueLower.includes('devdan') || venueLower.includes('devadan');
+			}
+			return venueLower.includes(blockLower);
+		})
+		.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
 	$: if (activeEvents) {
 		activeEvents.forEach((event) => {
@@ -298,7 +303,7 @@
 
 			{#if activeEvents && activeEvents.length > 0}
 				<div class="event-poster-strip">
-					<div class="event-strip-heading">Live in this block</div>
+					<div class="event-strip-heading">Coming up in this block</div>
 					<div class="event-poster-grid">
 						{#each activeEvents.slice(0, 3) as event}
 							<div class="event-poster-card">
@@ -317,7 +322,8 @@
 								{/if}
 								<div class="event-poster-copy">
 									<div class="event-poster-title">{event.title}</div>
-									<div class="event-poster-meta">{event.venue} · {event.date}</div>
+									<div class="event-poster-meta">{event.venue} · {formatDate(event.date)}</div>
+									<EventPocCall {event} compact />
 								</div>
 							</div>
 						{/each}
@@ -412,6 +418,7 @@
 								<div class="event-details">
 									<div class="event-title">{event.title}</div>
 									<div class="event-meta">{(event.location?.name || event.venue || '')} • {formatDate(event.date)}</div>
+									<EventPocCall {event} compact />
 								</div>
 							</li>
 						{/each}

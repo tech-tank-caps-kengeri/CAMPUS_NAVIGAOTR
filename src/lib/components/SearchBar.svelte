@@ -60,6 +60,11 @@
 
 	function handleKeydown(e) {
 		if (e.key === 'Enter') {
+			e.preventDefault();
+			if (filteredItems.length > 0) {
+				selectItem(filteredItems[0]);
+				return;
+			}
 			handleSearch();
 		}
 	}
@@ -457,7 +462,7 @@
 	@media (max-width: 768px) {
 		.search-container {
 			top: auto;
-			bottom: 16px; /* Perfect alignment on vertical centerline */
+			bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 			left: 166px; /* Spaced perfectly next to new minimized Campus Hub (16px + 140px + 10px = 166px) */
 			right: auto;
 			transform: none;
@@ -487,7 +492,7 @@
 			left: 16px;
 			width: calc(100vw - 32px); /* Centered with 16px margin on each side */
 			height: 40px;
-			bottom: 16px;
+			bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 			border-radius: 20px;
 			padding: 0 4px 0 12px;
 			overflow: visible;

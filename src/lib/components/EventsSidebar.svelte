@@ -1,5 +1,16 @@
 <script>
 	import { onMount, createEventDispatcher } from 'svelte';
+	import {
+		getTodayIso,
+		addDaysIso,
+		isNearFutureEvent,
+		matchesBlock,
+		normalizeText,
+		getEventCoords,
+		getEventVenueName,
+		NEAR_FUTURE_DAYS
+	} from '$lib/event-utils.js';
+	import EventPocCall from '$lib/components/EventPocCall.svelte';
 
 	export let isNavigating = false;
 	export let destinationName = '';
@@ -12,6 +23,8 @@
 	export let etaMinutes = null;
 	export let nextInstruction = '';
 	export let gpsAccuracy = null;
+	export let routeBlockNotice = '';
+	export let campusBlockSummaries = [];
 
 	// Formatted, live-updating labels for the trip sheet
 	$: distanceLabel =
@@ -44,8 +57,9 @@
 	let isLoading = true;
 
 	const dispatch = createEventDispatcher();
-	const TODAY = new Date().toISOString().split('T')[0];
+	const TODAY = getTodayIso();
 	let showAllUpcoming = false;
+	const NEAR_FUTURE_END = addDaysIso(TODAY, NEAR_FUTURE_DAYS);
 
 	// Computed properties for events
 	$: liveEvents = events.filter((e) => e.date === TODAY);
@@ -55,7 +69,10 @@
 	$: visibleUpcomingEvents = showAllUpcoming ? upcomingEvents : upcomingEvents.slice(0, 5);
 	$: activeBlockName = getActiveBlockName(destinationName);
 	$: walkSpotlights = activeBlockName
-		? events.filter((event) => matchesBlock(event, activeBlockName)).slice(0, 3)
+		? events
+				.filter((event) => matchesBlock(event, activeBlockName) && isNearFutureEvent(event))
+				.sort((a, b) => a.date.localeCompare(b.date))
+				.slice(0, 3)
 		: [];
 
 	function formatLongDate(dateStr) {
@@ -99,9 +116,21 @@
 	}
 
 	onMount(async () => {
-		await loadEvents();
-		await loadBlocks();
-		isLoading = false;
+		const LOAD_TIMEOUT_MS = 12000;
+		const timeout = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+		try {
+			await Promise.race([
+				(async () => {
+					await loadEvents();
+					await loadBlocks();
+				})(),
+				timeout(LOAD_TIMEOUT_MS).then(() => {
+					console.warn('Campus Hub load timed out — showing partial data');
+				})
+			]);
+		} finally {
+			isLoading = false;
+		}
 	});
 
 	async function loadEvents() {
@@ -157,15 +186,14 @@
 	}
 
 	function handleEventClick(event) {
-		// Events are stored as { location: { name, coordinates: [lng, lat] } }
-		const coords = event?.location?.coordinates;
-		const name = event?.location?.name || event.title;
+		const coords = getEventCoords(event);
+		const name = getEventVenueName(event);
 		if (!Array.isArray(coords) || coords.length < 2) {
 			console.warn('Event has no coordinates, cannot navigate:', event);
 			return;
 		}
 		dispatch('selectEvent', {
-			coordinates: [Number(coords[0]), Number(coords[1])],
+			coordinates: coords,
 			venue: name,
 			title: event.title
 		});
@@ -175,14 +203,6 @@
 		if (block.coordinates) {
 			onNavigate(block.coordinates, block.name);
 		}
-	}
-
-	function normalizeText(value) {
-		return (value || '')
-			.toString()
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, ' ')
-			.trim();
 	}
 
 	function getActiveBlockName(name) {
@@ -197,13 +217,6 @@
 		if (directMatch) return directMatch.name;
 
 		return name;
-	}
-
-	function matchesBlock(event, blockName) {
-		const venue = normalizeText(event?.venue);
-		const title = normalizeText(event?.title);
-		const block = normalizeText(blockName);
-		return venue.includes(block) || block.includes(venue) || title.includes(block);
 	}
 
 	function posterTone(domain = '') {
@@ -230,40 +243,52 @@
 	{#if isNavigating}
 		<!-- Walking Trip Sheet — mobile-first, hero + action layout. -->
 		<div class="trip-sheet" role="region" aria-label="Walking navigation">
-			<div class="trip-hero">
-				<div class="trip-arrow" aria-hidden="true">{instructionArrow}</div>
-				<div class="trip-hero-text">
-					<div class="trip-hero-top">
-						<span class="trip-distance">{distanceLabel}</span>
-						<span class="trip-eta-sep" aria-hidden="true">·</span>
-						<span class="trip-eta">{etaLabel}</span>
-						{#if gpsAccuracy != null}
-							<span class="trip-live-badge" title="GPS accuracy">
-								<span class="live-dot" aria-hidden="true"></span>
-								<span class="trip-live-acc">±{Math.round(gpsAccuracy)} m</span>
-							</span>
-						{/if}
-					</div>
-					<div class="trip-hero-sub">
-						<span class="trip-hero-instruction">{instructionLabel}</span>
-						<span class="trip-hero-to">to {destinationName || 'destination'}</span>
+			{#if routeBlockNotice}
+				<div class="route-block-notice" role="status" aria-live="polite">
+					<span class="notice-icon" aria-hidden="true">🚧</span>
+					<div class="notice-copy">
+						<strong>Campus closures active</strong>
+						<span>{routeBlockNotice}</span>
 					</div>
 				</div>
-			</div>
+			{/if}
 
-			<div class="trip-actions">
-				<button
-					class="trip-btn recenter-inline"
-					on:click={onRecenter}
-					aria-label="Recenter on my location"
-				>
-					<span class="icon" aria-hidden="true">🎯</span>
-					<span class="btn-text">Recenter</span>
-				</button>
-				<button class="trip-btn stop-inline" on:click={onStopNavigation} aria-label="End walk">
-					<span class="icon" aria-hidden="true">✕</span>
-					<span class="btn-text">End walk</span>
-				</button>
+			<div class="trip-nav-row">
+				<div class="trip-hero">
+					<div class="trip-arrow" aria-hidden="true">{instructionArrow}</div>
+					<div class="trip-hero-text">
+						<div class="trip-hero-top">
+							<span class="trip-distance">{distanceLabel}</span>
+							<span class="trip-eta-sep" aria-hidden="true">·</span>
+							<span class="trip-eta">{etaLabel}</span>
+							{#if gpsAccuracy != null}
+								<span class="trip-live-badge" title="GPS accuracy">
+									<span class="live-dot" aria-hidden="true"></span>
+									<span class="trip-live-acc">±{Math.round(gpsAccuracy)} m</span>
+								</span>
+							{/if}
+						</div>
+						<div class="trip-hero-sub">
+							<span class="trip-hero-instruction">{instructionLabel}</span>
+							<span class="trip-hero-to">to {destinationName || 'destination'}</span>
+						</div>
+					</div>
+				</div>
+
+				<div class="trip-actions">
+					<button
+						class="trip-btn recenter-inline"
+						on:click={onRecenter}
+						aria-label="Recenter on my location"
+					>
+						<span class="icon" aria-hidden="true">🎯</span>
+						<span class="btn-text">Recenter</span>
+					</button>
+					<button class="trip-btn stop-inline" on:click={onStopNavigation} aria-label="End walk">
+						<span class="icon" aria-hidden="true">✕</span>
+						<span class="btn-text">End walk</span>
+					</button>
+				</div>
 			</div>
 
 			{#if walkSpotlights.length > 0}
@@ -282,6 +307,7 @@
 								<div class="spotlight-copy">
 									<div class="spotlight-title">{event.title}</div>
 									<div class="spotlight-meta">{event.venue} · {event.date}</div>
+									<EventPocCall {event} compact />
 								</div>
 							</div>
 						{/each}
@@ -325,6 +351,25 @@
 				</div>
 			</header>
 
+			{#if campusBlockSummaries.length > 0}
+				<div class="campus-blocks-alert" role="status">
+					<span class="alert-icon" aria-hidden="true">🚧</span>
+					<div class="alert-copy">
+						<strong>Some paths are blocked</strong>
+						<ul>
+							{#each campusBlockSummaries as block}
+								<li>
+									{block.label}
+									{#if block.reason}
+										<span class="block-reason"> — {block.reason}</span>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				</div>
+			{/if}
+
 			{#if isLoading}
 				<div class="loading-container">
 					<div class="spinner"></div>
@@ -354,6 +399,9 @@
 										<div class="card-footer">
 											<span>📅 {formatLongDate(event.date)}</span>
 											<span>📍 {event.location?.name || event.venue || 'TBD'}</span>
+										</div>
+										<div class="card-actions">
+											<EventPocCall {event} compact />
 										</div>
 									</div>
 									<span class="right-arrow">→</span>
@@ -390,6 +438,9 @@
 										<div class="card-footer">
 											<span>📅 {formatShortDate(event.date)}</span>
 											<span>📍 {event.location?.name || event.venue || 'TBD'}</span>
+										</div>
+										<div class="card-actions">
+											<EventPocCall {event} compact />
 										</div>
 									</div>
 									<span class="right-arrow">→</span>
@@ -661,6 +712,88 @@
 		gap: 10px;
 	}
 
+	.trip-nav-row {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		min-width: 0;
+	}
+
+	.route-block-notice {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		margin: 0 0 12px;
+		padding: 10px 12px;
+		border-radius: 12px;
+		background: #fff7ed;
+		border: 1px solid #fed7aa;
+		color: #9a3412;
+	}
+
+	.route-block-notice .notice-icon {
+		font-size: 18px;
+		line-height: 1;
+		flex-shrink: 0;
+	}
+
+	.route-block-notice .notice-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.route-block-notice strong {
+		font-size: 12px;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+
+	.route-block-notice span:last-child {
+		font-size: 13px;
+		line-height: 1.35;
+	}
+
+	.campus-blocks-alert {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		margin: 0 16px 12px;
+		padding: 12px 14px;
+		border-radius: 12px;
+		background: #fff7ed;
+		border: 1px solid #fed7aa;
+		color: #9a3412;
+	}
+
+	.campus-blocks-alert .alert-icon {
+		font-size: 18px;
+		line-height: 1;
+		flex-shrink: 0;
+	}
+
+	.campus-blocks-alert .alert-copy {
+		min-width: 0;
+	}
+
+	.campus-blocks-alert strong {
+		display: block;
+		font-size: 13px;
+		margin-bottom: 6px;
+	}
+
+	.campus-blocks-alert ul {
+		margin: 0;
+		padding-left: 18px;
+		font-size: 13px;
+		line-height: 1.4;
+	}
+
+	.campus-blocks-alert .block-reason {
+		color: #c2410c;
+	}
+
 	.trip-spotlights {
 		display: flex;
 		flex-direction: column;
@@ -721,6 +854,9 @@
 
 	.spotlight-copy {
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
 	}
 
 	.spotlight-title {
@@ -1058,6 +1194,11 @@
 		font-weight: 500;
 	}
 
+	.card-actions {
+		display: flex;
+		margin-top: 10px;
+	}
+
 	.go-btn {
 		width: 44px;
 		height: 44px;
@@ -1112,14 +1253,16 @@
 			left: 0;
 			bottom: 0;
 			width: 100%;
-			height: 50vh;
+			height: min(50vh, calc(100dvh - 120px));
 			border-radius: 32px 32px 0 0;
 			transform: translateY(0);
+			padding-bottom: env(safe-area-inset-bottom, 0px);
+			box-sizing: border-box;
 		}
 
 		.sidebar-container.minimized {
 			transform: none;
-			bottom: 16px; /* Perfect centerline alignment */
+			bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 			left: 16px;
 			right: auto;
 			width: 140px; /* Reduced by ~10% for mobile compacting */
@@ -1139,21 +1282,46 @@
 		}
 
 		.sidebar-container.navigating {
-			bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-			left: 14px;
-			right: 14px;
+			bottom: max(12px, env(safe-area-inset-bottom, 0px));
+			left: 12px;
+			right: 12px;
 			width: auto;
 			max-width: none;
 			transform: none;
 		}
 
 		.trip-sheet {
+			flex-direction: column;
+			align-items: stretch;
+			padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+			border-radius: 16px;
+			gap: 8px;
+			max-width: 100%;
+			box-sizing: border-box;
+		}
+
+		.trip-nav-row {
 			flex-direction: row;
 			align-items: center;
 			justify-content: space-between;
-			padding: 10px 14px;
-			border-radius: 16px;
-			gap: 12px;
+			gap: 10px;
+		}
+
+		.route-block-notice {
+			margin: 0;
+			padding: 6px 8px;
+			gap: 6px;
+		}
+
+		.route-block-notice strong {
+			display: none;
+		}
+
+		.route-block-notice span:last-child {
+			font-size: 11px;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
 		}
 
 		.trip-hero {
@@ -1161,6 +1329,7 @@
 			display: flex;
 			align-items: center;
 			gap: 10px;
+			min-width: 0;
 		}
 
 		.trip-arrow {
@@ -1241,8 +1410,12 @@
 			display: none; /* Hide handle when floating pill is used */
 		}
 
+		.campus-blocks-alert {
+			margin: 0 12px 12px;
+		}
+
 		.content-wrapper {
-			padding: 24px;
+			padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px));
 		}
 
 		.sidebar-header h2 {

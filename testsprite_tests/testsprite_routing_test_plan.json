@@ -1,0 +1,152 @@
+[
+  {
+    "id": "TC016",
+    "title": "Outdoor walkway graph is fully connected",
+    "description": "Audit that all surveyed outdoor connectors form one graph with no endpoint gaps under 18m.",
+    "category": "Routing — Walkway Graph",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Run npm run test (outdoor-graph.test.js)" },
+      { "type": "assertion", "description": "Verify components === 1 and gapsUnder18m === 0" }
+    ]
+  },
+  {
+    "id": "TC017",
+    "title": "Block 4 dual entrance picks correct door by outdoor path",
+    "description": "From Block 3 outdoor approach use Block-3-side door; from NH/Devdan use main-road door.",
+    "category": "Routing — Block 4 Entrances",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Mock GPS at Block 3 outdoor [77.438869, 12.862155]" },
+      { "type": "action", "description": "Navigate to Block 4" },
+      { "type": "assertion", "description": "Destination pin near Block-3-side [77.439036, 12.862558]" },
+      { "type": "action", "description": "Mock GPS at NH [77.436153, 12.862577]" },
+      { "type": "action", "description": "Navigate to Block 4 again" },
+      { "type": "assertion", "description": "Route approaches main-road door [77.439093, 12.862145]" }
+    ]
+  },
+  {
+    "id": "TC018",
+    "title": "Devdan to Amphitheatre turns left on mid-campus path",
+    "description": "Route must not go straight north to Block 3/4 road then loop back.",
+    "category": "Routing — Amphitheatre",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Mock GPS at Devdan Block entrance" },
+      { "type": "action", "description": "Navigate to Amphitheatre 1" },
+      { "type": "assertion", "description": "Route polyline passes left-turn junction near [77.439245, 12.861146]" },
+      { "type": "assertion", "description": "Route does NOT go north of lat 12.8619 before reaching amphitheatre" }
+    ]
+  },
+  {
+    "id": "TC019",
+    "title": "Block spotlight shows only near-future events",
+    "description": "What's happening in this block hides past July events (STREET PLAY, MIME, PHOTOGRAPHY if past).",
+    "category": "Events — Block Spotlight",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Navigate to Block 4 while walking" },
+      { "type": "assertion", "description": "Trip sheet spotlight shows MIME/PHOTOGRAPHY only if date >= today and <= today+45d" },
+      { "type": "assertion", "description": "Past July Demo event is NOT shown" }
+    ]
+  },
+  {
+    "id": "TC020",
+    "title": "Priority destination pins connect to outdoor graph",
+    "description": "Block 1, 3, 4, Devdan, OA, CCD, Gym entrances snap within 1m of walkway network.",
+    "category": "Routing — Connectors",
+    "priority": "Medium",
+    "steps": [
+      { "type": "action", "description": "Run npm run test outdoor-graph priority entrances case" },
+      { "type": "assertion", "description": "All critical MAIN_ENTRANCES resolve to outdoor routes" }
+    ]
+  },
+  {
+    "id": "TC021",
+    "title": "NH direct approach to Block 1 without south U-loop",
+    "description": "From NH pin, route to Block 1 must be under 450m on outdoor walkways.",
+    "category": "Routing — NH Approach",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Mock GPS at NH [77.436153, 12.862577]" },
+      { "type": "action", "description": "Navigate to Block 1" },
+      { "type": "assertion", "description": "Route length under 450m; approaches south face of Block 1" }
+    ]
+  },
+  {
+    "id": "TC022",
+    "title": "All menus resolve same main entrance for a place",
+    "description": "Search, map Walk Here, sub-venue, and events use resolveMainEntrance pins.",
+    "category": "Routing — Entrance Consistency",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Search Block 3 → note destination pin" },
+      { "type": "action", "description": "Map click Block 3 Walk Here → compare pin" },
+      { "type": "action", "description": "Sub-venue CAPS Office → compare pin" },
+      { "type": "assertion", "description": "All three within 15m of [77.438869, 12.862155]" }
+    ]
+  },
+  {
+    "id": "TC009",
+    "title": "Search by typing and submit with Enter (RE-RUN)",
+    "description": "Previously failed — Enter must select first type-ahead match.",
+    "category": "Search — Previously Failed",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Dismiss What's New modal" },
+      { "type": "action", "description": "Open search, type Block 1, press Enter" },
+      { "type": "assertion", "description": "Block 1 sub-venue popup heading visible" }
+    ]
+  },
+  {
+    "id": "TC006",
+    "title": "Browse events and navigate to an event venue (RE-RUN)",
+    "description": "Previously blocked — no upcoming events in fixtures.",
+    "category": "Events — Previously Blocked",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Wait for Campus Hub load (not stuck on Loading your campus...)" },
+      { "type": "assertion", "description": "Upcoming Events count >= 1" },
+      { "type": "action", "description": "Click an upcoming event card (e.g. MIME)" },
+      { "type": "assertion", "description": "Walking navigation trip sheet becomes active" }
+    ]
+  },
+  {
+    "id": "TC011",
+    "title": "Browse live events and start navigation (RE-RUN)",
+    "description": "Previously blocked — Campus Hub loading hang.",
+    "category": "Events — Previously Blocked",
+    "priority": "High",
+    "steps": [
+      { "type": "action", "description": "Open Campus Hub, wait max 15s for content" },
+      { "type": "assertion", "description": "Live or Upcoming sections render (not infinite spinner)" },
+      { "type": "action", "description": "Select upcoming event and start navigation" },
+      { "type": "assertion", "description": "Navigation guidance displayed" }
+    ]
+  },
+  {
+    "id": "TC004",
+    "title": "Recenter during navigation with mocked GPS (RE-RUN)",
+    "description": "Previously blocked — no real GPS in automation.",
+    "category": "Navigation — Previously Blocked",
+    "priority": "Medium",
+    "steps": [
+      { "type": "action", "description": "Grant geolocation 12.8619, 77.4388 before page load" },
+      { "type": "action", "description": "Start navigation to Block 3" },
+      { "type": "action", "description": "Pan map away, click Recenter" },
+      { "type": "assertion", "description": "Map recenters; navigation remains active" }
+    ]
+  },
+  {
+    "id": "TC007",
+    "title": "Create campus event in admin (CONDITIONAL)",
+    "description": "Blocked without admin credentials — skip if ADMIN_EMAIL unset.",
+    "category": "Admin — Previously Blocked",
+    "priority": "Low",
+    "steps": [
+      { "type": "action", "description": "Sign in at /admin with ADMIN_EMAIL / ADMIN_PASSWORD" },
+      { "type": "action", "description": "Create event dated today+7" },
+      { "type": "assertion", "description": "Event appears in public Campus Hub upcoming list" }
+    ]
+  }
+]

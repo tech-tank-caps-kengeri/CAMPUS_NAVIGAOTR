@@ -1,6 +1,9 @@
 import { json } from '@sveltejs/kit';
 import { getUsers, createUser } from '$lib/server/db.js';
 import { hasRole } from '$lib/server/auth.js';
+import { createLogger } from '$lib/server/logger.js';
+
+const log = createLogger('api.users');
 
 /** @type {import('./$types').RequestHandler} */
 export async function GET({ cookies }) {
@@ -12,7 +15,7 @@ export async function GET({ cookies }) {
         const users = await getUsers();
         return json(users);
     } catch (error) {
-        console.error('Error listing users:', error);
+        log.error('Failed to list users', { err: error });
         return json({ error: 'Failed to list users' }, { status: 500 });
     }
 }
@@ -31,9 +34,9 @@ export async function POST({ request, cookies }) {
         }
 
         const newUser = await createUser(userData);
-        return json(newUser, { status: 211 });
+        return json(newUser, { status: 201 });
     } catch (error) {
-        console.error('Error creating user:', error);
+        log.error('Failed to create user', { username: userData.username, err: error });
         return json({ error: error.message || 'Failed to create user' }, { status: 500 });
     }
 }

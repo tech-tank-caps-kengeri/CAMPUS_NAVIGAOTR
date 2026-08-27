@@ -1,6 +1,9 @@
 import { json } from '@sveltejs/kit';
 import { updateUser, deleteUser } from '$lib/server/db.js';
-import { hasRole } from '$lib/server/auth.js';
+import { hasRole, getSession } from '$lib/server/auth.js';
+import { createLogger } from '$lib/server/logger.js';
+
+const log = createLogger('api.users');
 
 /** @type {import('./$types').RequestHandler} */
 export async function PUT({ params, request, cookies }) {
@@ -23,7 +26,7 @@ export async function PUT({ params, request, cookies }) {
 
         return json(updated);
     } catch (error) {
-        console.error('Error updating user:', error);
+        log.error('Failed to update user', { username: params.username, err: error });
         return json({ error: 'Failed to update user' }, { status: 500 });
     }
 }
@@ -50,10 +53,7 @@ export async function DELETE({ params, cookies }) {
 
         return json({ success: true });
     } catch (error) {
-        console.error('Error deleting user:', error);
+        log.error('Failed to delete user', { username: params.username, err: error });
         return json({ error: 'Failed to delete user' }, { status: 500 });
     }
 }
-
-// Helper import since getSession is used in DELETE
-import { getSession } from '$lib/server/auth.js';

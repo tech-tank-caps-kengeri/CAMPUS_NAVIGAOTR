@@ -1,5 +1,8 @@
 import { getRedisClient } from '$lib/server/db.js';
 import { env } from '$env/dynamic/private';
+import { createLogger } from '$lib/server/logger.js';
+
+const log = createLogger('api.ola-proxy');
 
 const OLA_MAPS_API_KEY = env.VITE_OLA_MAPS_API_KEY;
 
@@ -20,7 +23,7 @@ export async function GET({ url }) {
 		try {
 			redis = await getRedisClient();
 		} catch (e) {
-			console.warn('Redis client error in ola-proxy GET:', e);
+			log.warn('Redis unavailable in ola-proxy GET', { err: e });
 		}
 
 		if (redis) {
@@ -63,7 +66,7 @@ export async function GET({ url }) {
 			}
 		});
 	} catch (err) {
-		console.error('Ola proxy GET error:', err);
+		log.error('Ola proxy GET failed', { err });
 		return new Response('Proxy request failed', { status: 500 });
 	}
 }
@@ -86,7 +89,7 @@ export async function POST({ url, request }) {
 		try {
 			redis = await getRedisClient();
 		} catch (e) {
-			console.warn('Redis client error in ola-proxy POST:', e);
+			log.warn('Redis unavailable in ola-proxy POST', { err: e });
 		}
 
 		if (redis) {
@@ -126,7 +129,7 @@ export async function POST({ url, request }) {
 			}
 		});
 	} catch (err) {
-		console.error('Ola proxy POST error:', err);
+		log.error('Ola proxy POST failed', { err });
 		return new Response('Proxy POST request failed', { status: 500 });
 	}
 }

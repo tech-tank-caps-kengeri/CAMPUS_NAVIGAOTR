@@ -1,0 +1,35 @@
+{
+  "default": "/models/campus-default.glb",
+  "buildings": [
+    {
+      "name": "Block 1",
+      "filename": "main-block.glb",
+      "path": "/models/main-block.glb"
+    },
+    {
+      "name": "Block 3",
+      "filename": "library-auditorium.glb",
+      "path": "/models/library-auditorium.glb"
+    },
+    {
+      "name": "Block 4",
+      "filename": "student-center.glb",
+      "path": "/models/student-center.glb"
+    },
+    {
+      "name": "Block 5",
+      "filename": "innovation-hub.glb",
+      "path": "/models/innovation-hub.glb"
+    },
+    {
+      "name": "Block 6",
+      "filename": "engineering-block.glb",
+      "path": "/models/engineering-block.glb"
+    },
+    {
+      "name": "Open Auditorium",
+      "filename": "open-auditorium.glb",
+      "path": "/models/open-auditorium.glb"
+    }
+  ]
+}
