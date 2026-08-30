@@ -4,7 +4,12 @@
 	import EventsSidebar from '$lib/components/EventsSidebar.svelte';
 	import SubVenuePopup from '$lib/components/SubVenuePopup.svelte';
 	import SearchBar from '$lib/components/SearchBar.svelte';
-	import { MAIN_ENTRANCES, resolveMainEntrance, resolveFeatureDestination, resolveVenueEntrance } from '$lib/main-entrances.js';
+	import {
+		MAIN_ENTRANCES,
+		resolveMainEntrance,
+		resolveFeatureDestination,
+		resolveVenueEntrance
+	} from '$lib/main-entrances.js';
 
 	let mapComponent;
 
@@ -23,6 +28,8 @@
 	let sidebarMinimized = false;
 	let sidebarHovered = false;
 	let showNavOverlay = false;
+	// Increment to tell the SearchBar to force-close its dropdown
+	let searchCloseTrigger = 0;
 
 	// Live walk telemetry (bound from Map.svelte, rendered by the trip sheet)
 	let distanceRemaining = null;
@@ -217,6 +224,7 @@
 
 	function handleNavigationStart(event) {
 		isNavigating = true;
+		closeSubVenuePopup(); // close the sub-venue popup when walking starts
 		if (event.detail && event.detail.name) {
 			currentDestinationName = event.detail.name;
 		}
@@ -323,8 +331,7 @@
 				const parentCoords = parentBlock ? parentBlock.coordinates : null;
 
 				venues.forEach((venueName) => {
-					const coords =
-						resolveVenueEntrance(venueName, blockName, parentCoords) || parentCoords;
+					const coords = resolveVenueEntrance(venueName, blockName, parentCoords) || parentCoords;
 
 					subVenueItems.push({
 						name: venueName,
@@ -377,18 +384,12 @@
 
 		// Handle sub-venue and popup display
 		if (item.type === 'subvenue') {
-			selectedBlockName = item.parentBlock;
-			currentSubVenues = getSubVenues(item.parentBlock) || [];
-			highlightedVenue = item.name;
-			showSubVenuePopup = true;
+			openSubVenuePopup(item.parentBlock, getSubVenues(item.parentBlock), item.name);
 		} else {
 			// It's a building
 			const isAllowed = allowedBlocks.some((b) => b.toLowerCase() === item.name.toLowerCase());
 			if (isAllowed) {
-				selectedBlockName = item.name;
-				currentSubVenues = getSubVenues(item.name) || [];
-				highlightedVenue = '';
-				showSubVenuePopup = true;
+				openSubVenuePopup(item.name, getSubVenues(item.name));
 			} else {
 				showSubVenuePopup = false;
 				highlightedVenue = '';
@@ -403,15 +404,21 @@
 		const isAllowed = allowedBlocks.some((b) => b.toLowerCase() === name.toLowerCase());
 
 		if (isAllowed) {
-			selectedBlockName = name;
-			currentSubVenues = getSubVenues(name);
-			highlightedVenue = ''; // Clear highlight on manual map click
-			showSubVenuePopup = true;
+			openSubVenuePopup(name, getSubVenues(name));
 			updateUrlParams({ explore: name });
 		} else {
 			showSubVenuePopup = false;
 			updateUrlParams({ explore: '' });
 		}
+	}
+
+	function openSubVenuePopup(blockName, venues, highlight = '') {
+		selectedBlockName = blockName;
+		currentSubVenues = venues || [];
+		highlightedVenue = highlight;
+		showSubVenuePopup = true;
+		searchCloseTrigger += 1; // close the search dropdown
+		sidebarMinimized = true; // collapse Campus Hub
 	}
 
 	function closeSubVenuePopup() {
@@ -484,9 +491,10 @@
 		{searchableItems}
 		{isNavigating}
 		on:selectItem={handleSelectItem}
-		on:search={handleSearchSubmit}
+		on:search={(e) => console.log('Search:', e.detail)}
+		onCollapseSidebar={() => (sidebarMinimized = true)}
+		externalBlurToken={searchCloseTrigger}
 	/>
-
 	<Map
 		bind:this={mapComponent}
 		bind:isNavigating
@@ -520,6 +528,10 @@
 		bind:isHovered={sidebarHovered}
 		onStopNavigation={handleStopNavigation}
 		on:selectEvent={handleSelectEvent}
+		onOpen={() => {
+			searchCloseTrigger += 1;
+			closeSubVenuePopup();
+		}}
 	/>
 	<SubVenuePopup
 		visible={showSubVenuePopup}

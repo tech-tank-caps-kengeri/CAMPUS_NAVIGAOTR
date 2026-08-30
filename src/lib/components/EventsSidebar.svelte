@@ -54,6 +54,7 @@
 	export let arrivalInfo = null; // { name: '...' } when arrived
 	export let isMinimized = false; // For mobile bottom sheet
 	export let isHovered = false; // Tracks if the mouse is over the sidebar
+	export let onOpen = () => {}; // Notify parent when the Campus Hub sheet is expanded
 	let isLoading = true;
 
 	const dispatch = createEventDispatcher();
@@ -229,7 +230,9 @@
 	}
 
 	function toggleMinimize() {
+		const wasMinimized = isMinimized;
 		isMinimized = !isMinimized;
+		if (wasMinimized) onOpen();
 	}
 </script>
 
@@ -562,6 +565,7 @@
 		-webkit-backdrop-filter: none;
 		border: none;
 		box-shadow: none;
+		overflow: visible; /* Prevent clipping of trip-sheet shadow/borders */
 	}
 
 	/* Walking Trip Sheet — the actual card */
@@ -616,8 +620,13 @@
 	}
 
 	@keyframes arrowNudge {
-		0%, 100% { transform: translateY(0); }
-		50% { transform: translateY(-3px); }
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(-3px);
+		}
 	}
 
 	.trip-instruction-text {
@@ -696,9 +705,15 @@
 	}
 
 	@keyframes liveDotPulse {
-		0%   { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
-		70%  { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
-		100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+		0% {
+			box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+		}
+		70% {
+			box-shadow: 0 0 0 8px rgba(34, 197, 94, 0);
+		}
+		100% {
+			box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+		}
 	}
 
 	.trip-stat-divider {
@@ -904,7 +919,10 @@
 		gap: 8px;
 		font-weight: 700;
 		cursor: pointer;
-		transition: transform 0.2s ease, filter 0.2s ease, box-shadow 0.2s ease;
+		transition:
+			transform 0.2s ease,
+			filter 0.2s ease,
+			box-shadow 0.2s ease;
 		font-size: 15px;
 		line-height: 1;
 	}
@@ -1288,6 +1306,8 @@
 			width: auto;
 			max-width: none;
 			transform: none;
+			height: auto; /* Ensure auto height on mobile nav */
+			overflow: visible; /* Prevent clipping of trip-sheet on mobile */
 		}
 
 		.trip-sheet {
@@ -1354,7 +1374,8 @@
 			gap: 4px;
 		}
 
-		.trip-distance, .trip-eta {
+		.trip-distance,
+		.trip-eta {
 			font-size: 13px;
 			font-weight: 700;
 		}

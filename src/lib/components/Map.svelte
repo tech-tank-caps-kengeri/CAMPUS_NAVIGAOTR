@@ -2105,7 +2105,12 @@
 </div>
 
 {#if showRecenterBtn}
-	<button class="recenter-btn" on:click={handleRecenter} aria-label="Recenter Map">
+	<button
+		class="recenter-btn"
+		class:navigating={isNavigating}
+		on:click={handleRecenter}
+		aria-label="Recenter Map"
+	>
 		<span class="icon">📍</span>
 	</button>
 {/if}
@@ -2249,7 +2254,12 @@
 		}
 
 		.recenter-btn .icon {
-			font-size: 20px;
+			font-size: 25px;
+		}
+
+		/* Lift the button above the bottom trip-sheet / bars so it's never clipped */
+		.recenter-btn.navigating {
+			bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 		}
 	}
 

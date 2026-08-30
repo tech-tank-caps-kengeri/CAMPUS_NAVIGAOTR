@@ -10,6 +10,15 @@
 	export let sidebarHovered = false;
 	export let searchableItems = []; // Passed from +page.svelte
 	export let isNavigating = false;
+	export let onCollapseSidebar = () => {}; // Close other panels (e.g. Campus Hub) when search opens
+	export let externalBlurToken = 0; // Bump to force-close the dropdown from outside
+
+	let prevBlurToken = 0;
+	$: if (externalBlurToken !== prevBlurToken) {
+		prevBlurToken = externalBlurToken;
+		isFocused = false;
+		if (inputElement) inputElement.blur();
+	}
 
 	let windowWidth = 1000;
 	$: isMobile = windowWidth <= 768;
@@ -130,7 +139,10 @@
 			type="text"
 			bind:value={searchQuery}
 			placeholder="Search places, subvenues..."
-			on:focus={() => (isFocused = true)}
+			on:focus={() => {
+				isFocused = true;
+				onCollapseSidebar();
+			}}
 			on:blur={() => (isFocused = false)}
 			on:keydown={handleKeydown}
 		/>
