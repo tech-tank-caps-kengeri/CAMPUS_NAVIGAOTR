@@ -3,11 +3,7 @@
 	import { goto } from '$app/navigation';
 	import RouteBlockPreview from '$lib/components/RouteBlockPreview.svelte';
 	import { getBlockPreview } from '$lib/route-blocks-catalog.js';
-	import {
-		userCanCreateEvents,
-		userCanEditEvent,
-		userCanManageRoutes
-	} from '$lib/permissions.js';
+	import { userCanCreateEvents, userCanEditEvent, userCanManageRoutes } from '$lib/permissions.js';
 
 	export let data;
 	const currentUser = data?.user || {
@@ -19,9 +15,7 @@
 	$: canCreateEvents = userCanCreateEvents(currentUser);
 	$: canManageRoutes = userCanManageRoutes(currentUser);
 	$: canSeeEventsTab =
-		currentUser.role === 'admin' ||
-		currentUser.role === 'editor' ||
-		currentUser.role === 'viewer';
+		currentUser.role === 'admin' || currentUser.role === 'editor' || currentUser.role === 'viewer';
 	$: canSeeRoutesTab = canManageRoutes;
 
 	let activeTab = 'events'; // 'events' | 'users' | 'routes'
@@ -108,9 +102,11 @@
 						};
 					})
 					.filter((item) => item.coords !== null)
-					.filter((v, i, a) => a.findIndex(t => t.name.toLowerCase() === v.name.toLowerCase()) === i)
+					.filter(
+						(v, i, a) => a.findIndex((t) => t.name.toLowerCase() === v.name.toLowerCase()) === i
+					)
 					.sort((a, b) => a.name.localeCompare(b.name));
-				
+
 				predefinedLocations = list;
 				filteredLocations = list;
 			}
@@ -129,7 +125,7 @@
 			filteredLocations = predefinedLocations;
 		} else {
 			const query = locationSearchQuery.toLowerCase();
-			filteredLocations = predefinedLocations.filter(loc => 
+			filteredLocations = predefinedLocations.filter((loc) =>
 				loc.name.toLowerCase().includes(query)
 			);
 		}
@@ -144,8 +140,12 @@
 		locationName: '',
 		coordinates: [],
 		poster: '',
-		pocName: '',
-		pocPhone: ''
+		facultyPocName: '',
+		facultyPocPhone: '',
+		studentPocName1: '',
+		studentPocPhone1: '',
+		studentPocName2: '',
+		studentPocPhone2: ''
 	};
 
 	onMount(async () => {
@@ -186,10 +186,25 @@
 
 	$: blockTargetOptions =
 		blockForm.type === 'road'
-			? blockableRoads.map((r) => ({ id: r.id, label: `${r.group}: ${r.label}`, group: r.group, rawLabel: r.label }))
+			? blockableRoads.map((r) => ({
+					id: r.id,
+					label: `${r.group}: ${r.label}`,
+					group: r.group,
+					rawLabel: r.label
+				}))
 			: blockForm.type === 'place'
-				? blockablePlaces.map((p) => ({ id: p.id, label: `${p.group}: ${p.label}`, group: p.group, rawLabel: p.label }))
-				: blockableEntrances.map((e) => ({ id: e.id, label: e.label, group: e.place || 'Entrances', rawLabel: e.label }));
+				? blockablePlaces.map((p) => ({
+						id: p.id,
+						label: `${p.group}: ${p.label}`,
+						group: p.group,
+						rawLabel: p.label
+					}))
+				: blockableEntrances.map((e) => ({
+						id: e.id,
+						label: e.label,
+						group: e.place || 'Entrances',
+						rawLabel: e.label
+					}));
 
 	$: roadGroups = (() => {
 		const map = new Map();
@@ -329,8 +344,12 @@
 			locationName: event.location?.name || event.venue || '',
 			coordinates: event.location?.coordinates || [],
 			poster: event.poster || '',
-			pocName: event.pocName || '',
-			pocPhone: event.pocPhone || ''
+			facultyPocName: event.facultyPocName || '',
+			facultyPocPhone: event.facultyPocPhone || '',
+			studentPocName1: event.studentPocName1 || '',
+			studentPocPhone1: event.studentPocPhone1 || '',
+			studentPocName2: event.studentPocName2 || '',
+			studentPocPhone2: event.studentPocPhone2 || ''
 		};
 		locationSearchQuery = event.location?.name || event.venue || '';
 		editingEvent = event;
@@ -346,8 +365,12 @@
 			locationName: '',
 			coordinates: [],
 			poster: '',
-			pocName: '',
-			pocPhone: ''
+			facultyPocName: '',
+			facultyPocPhone: '',
+			studentPocName1: '',
+			studentPocPhone1: '',
+			studentPocName2: '',
+			studentPocPhone2: ''
 		};
 		locationSearchQuery = '';
 		useCustomLocation = false;
@@ -373,8 +396,12 @@
 						: parseCoordinates(formData.coordinates)
 			},
 			poster: formData.poster || undefined,
-			pocName: formData.pocName || undefined,
-			pocPhone: formData.pocPhone || undefined
+			facultyPocName: formData.facultyPocName || undefined,
+			facultyPocPhone: formData.facultyPocPhone || undefined,
+			studentPocName1: formData.studentPocName1 || undefined,
+			studentPocPhone1: formData.studentPocPhone1 || undefined,
+			studentPocName2: formData.studentPocName2 || undefined,
+			studentPocPhone2: formData.studentPocPhone2 || undefined
 		};
 
 		try {
@@ -653,13 +680,13 @@
 											type="text"
 											bind:value={locationSearchQuery}
 											placeholder="Search location (e.g. Block 1, Chapel...)"
-											on:focus={() => showDropdown = true}
-											on:blur={() => setTimeout(() => showDropdown = false, 200)}
+											on:focus={() => (showDropdown = true)}
+											on:blur={() => setTimeout(() => (showDropdown = false), 200)}
 											on:input={filterLocations}
 											required={!useCustomLocation}
 											disabled={useCustomLocation}
 										/>
-										
+
 										{#if showDropdown && filteredLocations.length > 0 && !useCustomLocation}
 											<ul class="autocomplete-dropdown">
 												{#each filteredLocations as location}
@@ -672,7 +699,9 @@
 									</div>
 
 									<div style="margin-top: 10px;">
-										<label style="display: flex; align-items: center; gap: 8px; font-weight: normal; cursor: pointer; font-size: 13px; color: #4a5568;">
+										<label
+											style="display: flex; align-items: center; gap: 8px; font-weight: normal; cursor: pointer; font-size: 13px; color: #4a5568;"
+										>
 											<input
 												type="checkbox"
 												bind:checked={useCustomLocation}
@@ -718,7 +747,10 @@
 									{/if}
 
 									{#if formData.locationName && !useCustomLocation}
-										<div class="selected-location" style="margin-top: 10px; color: #38a169; font-weight: 600;">
+										<div
+											class="selected-location"
+											style="margin-top: 10px; color: #38a169; font-weight: 600;"
+										>
 											✅ Selected: <strong>{formData.locationName}</strong>
 										</div>
 									{/if}
@@ -740,20 +772,62 @@
 
 							<div class="form-row">
 								<div class="form-group">
-									<label for="pocName">POC Name</label>
+									<label for="facultyPocName">Faculty POC Name</label>
 									<input
-										id="pocName"
+										id="facultyPocName"
 										type="text"
-										bind:value={formData.pocName}
-										placeholder="Contact person name"
+										bind:value={formData.facultyPocName}
+										placeholder="Faculty contact name"
 									/>
 								</div>
 								<div class="form-group">
-									<label for="pocPhone">POC Phone</label>
+									<label for="facultyPocPhone">Faculty POC Phone</label>
 									<input
-										id="pocPhone"
+										id="facultyPocPhone"
 										type="tel"
-										bind:value={formData.pocPhone}
+										bind:value={formData.facultyPocPhone}
+										placeholder="+91 98765 43210"
+									/>
+								</div>
+							</div>
+
+							<div class="form-row">
+								<div class="form-group">
+									<label for="studentPocName1">Student POC 1 Name</label>
+									<input
+										id="studentPocName1"
+										type="text"
+										bind:value={formData.studentPocName1}
+										placeholder="Student contact name"
+									/>
+								</div>
+								<div class="form-group">
+									<label for="studentPocPhone1">Student POC 1 Phone</label>
+									<input
+										id="studentPocPhone1"
+										type="tel"
+										bind:value={formData.studentPocPhone1}
+										placeholder="+91 98765 43210"
+									/>
+								</div>
+							</div>
+
+							<div class="form-row">
+								<div class="form-group">
+									<label for="studentPocName2">Student POC 2 Name</label>
+									<input
+										id="studentPocName2"
+										type="text"
+										bind:value={formData.studentPocName2}
+										placeholder="Student contact name"
+									/>
+								</div>
+								<div class="form-group">
+									<label for="studentPocPhone2">Student POC 2 Phone</label>
+									<input
+										id="studentPocPhone2"
+										type="tel"
+										bind:value={formData.studentPocPhone2}
 										placeholder="+91 98765 43210"
 									/>
 								</div>
@@ -790,7 +864,11 @@
 													</button>
 												{/if}
 												{#if canCreateEvents}
-													<button on:click={() => handleDelete(event.id)} class="icon-btn" title="Delete">
+													<button
+														on:click={() => handleDelete(event.id)}
+														class="icon-btn"
+														title="Delete"
+													>
 														🗑️
 													</button>
 												{/if}
@@ -813,7 +891,9 @@
 											<div class="meta-item">📍 {event.location?.name || event.venue}</div>
 										{/if}
 										{#if event.pocName || event.pocPhone}
-											<div class="meta-item">📞 {event.pocName || 'POC'}{event.pocPhone ? ` · ${event.pocPhone}` : ''}</div>
+											<div class="meta-item">
+												📞 {event.pocName || 'POC'}{event.pocPhone ? ` · ${event.pocPhone}` : ''}
+											</div>
 										{/if}
 									</div>
 								</div>
@@ -826,14 +906,16 @@
 			<div class="tab-pane">
 				<div class="controls">
 					{#if canManageRoutes}
-						<button on:click={showAddBlock} class="btn btn-primary">+ Block Road / Entrance / Building</button>
+						<button on:click={showAddBlock} class="btn btn-primary"
+							>+ Block Road / Entrance / Building</button
+						>
 					{/if}
 				</div>
 
 				<p class="routes-hint">
 					Blocked roads are removed from outdoor walking routes. Blocked entrances force the other
-					door (e.g. Block 4 main-road vs Block-3-side). Blocked buildings disable navigation to that
-					block and its rooms. Changes apply to the map within ~30 seconds.
+					door (e.g. Block 4 main-road vs Block-3-side). Blocked buildings disable navigation to
+					that block and its rooms. Changes apply to the map within ~30 seconds.
 				</p>
 
 				{#if showBlockForm}
@@ -932,7 +1014,9 @@
 											{/each}
 										</div>
 										{#if blockForm.targetId}
-											<p class="picker-hint">Navigation to this block and its rooms will be disabled.</p>
+											<p class="picker-hint">
+												Navigation to this block and its rooms will be disabled.
+											</p>
 										{/if}
 									</div>
 								{:else}
@@ -950,7 +1034,9 @@
 											{/each}
 										</select>
 										{#if blockForm.targetId}
-											<p class="picker-hint">Map highlights the door in red. Green markers = still open.</p>
+											<p class="picker-hint">
+												Map highlights the door in red. Green markers = still open.
+											</p>
 										{/if}
 									</div>
 								{/if}
@@ -980,7 +1066,9 @@
 								{/if}
 
 								<div class="form-actions">
-									<button type="button" class="btn btn-secondary" on:click={resetBlockForm}>Cancel</button>
+									<button type="button" class="btn btn-secondary" on:click={resetBlockForm}
+										>Cancel</button
+									>
 									<button type="submit" class="btn btn-primary" disabled={!blockForm.targetId}>
 										Save block
 									</button>
@@ -1106,7 +1194,9 @@
 								</div>
 
 								<div class="form-group">
-									<label for="password">Password {editingUser ? '(leave blank to keep current)' : '*'}</label>
+									<label for="password"
+										>Password {editingUser ? '(leave blank to keep current)' : '*'}</label
+									>
 									<input
 										id="password"
 										type="password"
@@ -1168,7 +1258,9 @@
 							{/if}
 
 							<div class="form-actions">
-								<button type="button" on:click={resetUserForm} class="btn btn-secondary">Cancel</button>
+								<button type="button" on:click={resetUserForm} class="btn btn-secondary"
+									>Cancel</button
+								>
 								<button type="submit" class="btn btn-primary">
 									{editingUser ? 'Update User' : 'Create User'}
 								</button>
@@ -1206,14 +1298,22 @@
 													{user.isActive ? 'Active' : 'Inactive'}
 												</span>
 											</td>
-											<td>{user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A'}</td>
+											<td
+												>{user.createdAt
+													? new Date(user.createdAt).toLocaleDateString()
+													: 'N/A'}</td
+											>
 											<td>
 												<div class="user-row-actions">
 													<button on:click={() => showEditUser(user)} class="icon-btn" title="Edit">
 														✏️
 													</button>
 													{#if user.username !== currentUser.username}
-														<button on:click={() => handleUserDelete(user.username)} class="icon-btn" title="Delete">
+														<button
+															on:click={() => handleUserDelete(user.username)}
+															class="icon-btn"
+															title="Delete"
+														>
 															🗑️
 														</button>
 													{/if}
@@ -1236,14 +1336,22 @@
 										<span class="status-badge" class:active={user.isActive}>
 											{user.isActive ? 'Active' : 'Inactive'}
 										</span>
-										<span>{user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A'}</span>
+										<span
+											>{user.createdAt
+												? new Date(user.createdAt).toLocaleDateString()
+												: 'N/A'}</span
+										>
 									</div>
 									<div class="user-row-actions">
 										<button on:click={() => showEditUser(user)} class="icon-btn" title="Edit">
 											✏️
 										</button>
 										{#if user.username !== currentUser.username}
-											<button on:click={() => handleUserDelete(user.username)} class="icon-btn" title="Delete">
+											<button
+												on:click={() => handleUserDelete(user.username)}
+												class="icon-btn"
+												title="Delete"
+											>
 												🗑️
 											</button>
 										{/if}
@@ -1262,7 +1370,8 @@
 	:global(body) {
 		margin: 0;
 		background: #f7fafc;
-		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+		font-family:
+			-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 		overflow-x: hidden;
 	}
 
@@ -1327,7 +1436,8 @@
 		transition: all 0.2s;
 	}
 
-	.tab-btn.active, .tab-btn:hover {
+	.tab-btn.active,
+	.tab-btn:hover {
 		color: #667eea;
 		background: rgba(102, 126, 234, 0.1);
 	}
@@ -1704,7 +1814,8 @@
 		font-weight: 700;
 	}
 
-	.event-actions, .user-row-actions {
+	.event-actions,
+	.user-row-actions {
 		display: flex;
 		gap: 6px;
 	}
@@ -1761,7 +1872,8 @@
 		text-align: left;
 	}
 
-	.users-table th, .users-table td {
+	.users-table th,
+	.users-table td {
 		padding: 16px;
 		border-bottom: 1px solid #edf2f7;
 		font-size: 14px;
@@ -1815,7 +1927,8 @@
 		background: #c6f6d5;
 	}
 
-	.loading, .empty-state {
+	.loading,
+	.empty-state {
 		text-align: center;
 		padding: 48px;
 		color: #718096;
@@ -1841,7 +1954,9 @@
 		padding: 0;
 		margin: 4px 0 0 0;
 		list-style: none;
-		box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+		box-shadow:
+			0 4px 6px -1px rgba(0, 0, 0, 0.1),
+			0 2px 4px -1px rgba(0, 0, 0, 0.06);
 	}
 
 	.autocomplete-dropdown li {
