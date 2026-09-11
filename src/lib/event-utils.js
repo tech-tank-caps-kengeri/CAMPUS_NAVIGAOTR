@@ -58,9 +58,33 @@ export function getEventVenueName(event) {
 
 /** @returns {{ name: string, phone: string }} */
 export function getEventPoc(event) {
-	const name = String(event?.pocName || event?.poc?.name || '').trim();
-	const phone = String(event?.pocPhone || event?.poc?.phone || '').trim();
-	return { name, phone };
+	// Priority: faculty → student1 → student2 → legacy pocName/pocPhone
+	const candidates = [
+		{ name: event?.facultyPocName, phone: event?.facultyPocPhone },
+		{ name: event?.studentPocName1, phone: event?.studentPocPhone1 },
+		{ name: event?.studentPocName2, phone: event?.studentPocPhone2 },
+		{ name: event?.pocName || event?.poc?.name, phone: event?.pocPhone || event?.poc?.phone }
+	];
+	for (const c of candidates) {
+		const phone = String(c.phone || '').trim();
+		if (phone) {
+			return { name: String(c.name || '').trim(), phone };
+		}
+	}
+	return { name: '', phone: '' };
+}
+
+/** @returns {Array<{name: string, phone: string}>} All POC contacts that have a phone */
+export function getAllEventPocs(event) {
+	const candidates = [
+		{ name: event?.facultyPocName, phone: event?.facultyPocPhone },
+		{ name: event?.studentPocName1, phone: event?.studentPocPhone1 },
+		{ name: event?.studentPocName2, phone: event?.studentPocPhone2 },
+		{ name: event?.pocName || event?.poc?.name, phone: event?.pocPhone || event?.poc?.phone }
+	];
+	return candidates
+		.map((c) => ({ name: String(c.name || '').trim(), phone: String(c.phone || '').trim() }))
+		.filter((c) => c.phone.length > 0);
 }
 
 export function hasEventPoc(event) {
