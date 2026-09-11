@@ -61,7 +61,20 @@
 		if (!dateStr) return '';
 		try {
 			const [year, month, day] = dateStr.split('-').map(Number);
-			const monthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+			const monthsShort = [
+				'Jan',
+				'Feb',
+				'Mar',
+				'Apr',
+				'May',
+				'Jun',
+				'Jul',
+				'Aug',
+				'Sep',
+				'Oct',
+				'Nov',
+				'Dec'
+			];
 			return `${day} ${monthsShort[month - 1]}`;
 		} catch {
 			return dateStr;
@@ -207,12 +220,12 @@
 		"Nandhi's": { room: '102', info: 'South Indian tiffin, coffee' },
 		'Lake View': { room: '101', info: 'Scenic seating, snacks' },
 		'Stationery Shop': { room: 'G02', info: 'Books, supplies, prints' },
-		'Gym': { room: '301', info: 'Cardio, weights, locker' },
+		Gym: { room: '301', info: 'Cardio, weights, locker' },
 		'Dance Studio': { room: '202', info: 'Mirrors, sound system' },
 		'Sports Room': { room: '302', info: 'Indoor games equipment' },
 		"Mingo's": { room: 'G03', info: 'Fast food, beverages' },
 		'Girls Hostel': { room: 'Block 4', info: 'Residential, security' },
-		'ATM': { room: 'G01', info: '24/7 banking' },
+		ATM: { room: 'G01', info: '24/7 banking' },
 		'Commerce Dept': { room: 'G04', info: 'Faculty cabins' },
 		'Management Dept': { room: 'G05', info: 'Faculty cabins' },
 		'Library (Reference)': { room: '401', info: 'Reference section, silent zone' },
@@ -253,7 +266,9 @@
 
 	function getVenueDetail(venueName) {
 		if (venueDetails[venueName]) return venueDetails[venueName];
-		const key = Object.keys(venueDetails).find(k => venueName.includes(k.replace(/\(.*\)/, '').trim()));
+		const key = Object.keys(venueDetails).find((k) =>
+			venueName.includes(k.replace(/\(.*\)/, '').trim())
+		);
 		return venueDetails[key] || null;
 	}
 
@@ -308,10 +323,10 @@
 						{#each activeEvents.slice(0, 3) as event}
 							<div class="event-poster-card">
 								{#if event.poster}
-									<img 
-										src={cachedImageUrls[event.poster] || event.poster} 
-										alt={event.title} 
-										class="event-poster-card-img" 
+									<img
+										src={cachedImageUrls[event.poster] || event.poster}
+										alt={event.title}
+										class="event-poster-card-img"
 										on:click={() => openCarousel(event)}
 										style="cursor: pointer;"
 									/>
@@ -322,7 +337,9 @@
 								{/if}
 								<div class="event-poster-copy">
 									<div class="event-poster-title">{event.title}</div>
-									<div class="event-poster-meta">{event.venue} · {formatDate(event.date)}</div>
+									<div class="event-poster-meta">
+										{event.location?.name || event.venue || ''} · {formatDate(event.date)}
+									</div>
 									<EventPocCall {event} compact />
 								</div>
 							</div>
@@ -353,7 +370,9 @@
 												<div class="venue-text">
 													<span class="venue-name">{venue}</span>
 													{#if detail}
-														<span class="venue-detail">{detail.room}{detail.info ? ` · ${detail.info}` : ''}</span>
+														<span class="venue-detail"
+															>{detail.room}{detail.info ? ` · ${detail.info}` : ''}</span
+														>
 													{/if}
 												</div>
 											</div>
@@ -383,7 +402,9 @@
 								<div class="venue-text">
 									<span class="venue-name">{venue}</span>
 									{#if detail}
-										<span class="venue-detail">{detail.room}{detail.info ? ` · ${detail.info}` : ''}</span>
+										<span class="venue-detail"
+											>{detail.room}{detail.info ? ` · ${detail.info}` : ''}</span
+										>
 									{/if}
 								</div>
 							</div>
@@ -405,10 +426,10 @@
 						{#each activeEvents as event}
 							<li class="event-item">
 								{#if event.poster}
-									<img 
-										src={cachedImageUrls[event.poster] || event.poster} 
-										alt={event.title} 
-										class="event-item-thumbnail" 
+									<img
+										src={cachedImageUrls[event.poster] || event.poster}
+										alt={event.title}
+										class="event-item-thumbnail"
 										on:click={() => openCarousel(event)}
 										style="cursor: pointer;"
 									/>
@@ -417,7 +438,9 @@
 								{/if}
 								<div class="event-details">
 									<div class="event-title">{event.title}</div>
-									<div class="event-meta">{(event.location?.name || event.venue || '')} • {formatDate(event.date)}</div>
+									<div class="event-meta">
+										{event.location?.name || event.venue || ''} • {formatDate(event.date)}
+									</div>
 									<EventPocCall {event} compact />
 								</div>
 							</li>
@@ -432,15 +455,19 @@
 		<div class="image-modal-backdrop" on:click={closeCarousel} transition:fade={{ duration: 150 }}>
 			<div class="image-modal-content" on:click|stopPropagation>
 				<button class="image-modal-close" on:click={closeCarousel}>×</button>
-				<img 
-					src={cachedImageUrls[activeCarouselEvent.poster] || activeCarouselEvent.poster} 
-					alt={activeCarouselEvent.title} 
-					class="image-modal-img" 
+				<img
+					src={cachedImageUrls[activeCarouselEvent.poster] || activeCarouselEvent.poster}
+					alt={activeCarouselEvent.title}
+					class="image-modal-img"
 				/>
 				<div class="image-modal-details">
 					<h3>{activeCarouselEvent.title}</h3>
 					<p>{activeCarouselEvent.description || 'No description available.'}</p>
-					<span class="image-modal-meta">📍 {activeCarouselEvent.location?.name || activeCarouselEvent.venue} · 📅 {formatDate(activeCarouselEvent.date)}</span>
+					<span class="image-modal-meta"
+						>📍 {activeCarouselEvent.location?.name || activeCarouselEvent.venue} · 📅 {formatDate(
+							activeCarouselEvent.date
+						)}</span
+					>
 				</div>
 			</div>
 		</div>
@@ -860,6 +887,11 @@
 		font-weight: 800;
 		color: #073a60;
 		line-height: 1.25;
+		overflow: hidden;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		word-break: break-word;
 	}
 
 	.event-poster-meta {
@@ -987,8 +1019,14 @@
 	}
 
 	@keyframes modalScale {
-		from { transform: scale(0.9); opacity: 0; }
-		to { transform: scale(1); opacity: 1; }
+		from {
+			transform: scale(0.9);
+			opacity: 0;
+		}
+		to {
+			transform: scale(1);
+			opacity: 1;
+		}
 	}
 
 	.image-modal-close {
