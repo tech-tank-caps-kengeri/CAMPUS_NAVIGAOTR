@@ -76,27 +76,6 @@
 				.slice(0, 3)
 		: [];
 
-	function formatLongDate(dateStr) {
-		const [year, month, day] = dateStr.split('-').map(Number);
-		const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-		const monthsFull = [
-			'January',
-			'February',
-			'March',
-			'April',
-			'May',
-			'June',
-			'July',
-			'August',
-			'September',
-			'October',
-			'November',
-			'December'
-		];
-		const date = new Date(year, month - 1, day);
-		return `${weekdays[date.getDay()]}, ${day} ${monthsFull[month - 1]} ${year}`;
-	}
-
 	function formatShortDate(dateStr) {
 		const [year, month, day] = dateStr.split('-').map(Number);
 		const monthsShort = [
@@ -309,6 +288,9 @@
 								{/if}
 								<div class="spotlight-copy">
 									<div class="spotlight-title">{event.title}</div>
+									{#if event.description}
+										<div class="spotlight-desc">{event.description}</div>
+									{/if}
 									<div class="spotlight-meta">{event.venue} · {event.date}</div>
 									<EventPocCall {event} compact />
 								</div>
@@ -397,17 +379,20 @@
 											{:else}
 												<span class="event-card-domain">{event.domain || '📅'}</span>
 											{/if}
-											<h4>{event.title}</h4>
+											<div class="card-title-stack">
+												<h4>{event.title}</h4>
+												<div class="card-footer card-footer-inline">
+													<span>{formatShortDate(event.date)}</span>
+													<span class="meta-dot" aria-hidden="true">·</span>
+													<span>{event.location?.name || event.venue || 'TBD'}</span>
+												</div>
+											</div>
 										</div>
-										<div class="card-footer">
-											<span>📅 {formatLongDate(event.date)}</span>
-											<span>📍 {event.location?.name || event.venue || 'TBD'}</span>
-										</div>
-										<div class="card-actions">
-											<EventPocCall {event} compact />
-										</div>
+										{#if event.description}
+											<p class="event-card-desc">{event.description}</p>
+										{/if}
+										<EventPocCall {event} compact />
 									</div>
-									<span class="right-arrow">→</span>
 								</div>
 							{:else}
 								<div class="empty-state">
@@ -436,17 +421,20 @@
 											{:else}
 												<span class="event-card-domain">{event.domain || '📅'}</span>
 											{/if}
-											<h4>{event.title}</h4>
+											<div class="card-title-stack">
+												<h4>{event.title}</h4>
+												<div class="card-footer card-footer-inline">
+													<span>{formatShortDate(event.date)}</span>
+													<span class="meta-dot" aria-hidden="true">·</span>
+													<span>{event.location?.name || event.venue || 'TBD'}</span>
+												</div>
+											</div>
 										</div>
-										<div class="card-footer">
-											<span>📅 {formatShortDate(event.date)}</span>
-											<span>📍 {event.location?.name || event.venue || 'TBD'}</span>
-										</div>
-										<div class="card-actions">
-											<EventPocCall {event} compact />
-										</div>
+										{#if event.description}
+											<p class="event-card-desc">{event.description}</p>
+										{/if}
+										<EventPocCall {event} compact />
 									</div>
-									<span class="right-arrow">→</span>
 								</div>
 							{:else}
 								<div class="empty-state">
@@ -1032,7 +1020,9 @@
 		display: flex;
 		flex-direction: column;
 		height: 100%;
+		min-height: 0;
 		padding: 24px;
+		box-sizing: border-box;
 	}
 
 	.sidebar-header .header-main {
@@ -1040,6 +1030,7 @@
 		justify-content: space-between;
 		align-items: flex-start;
 		margin-bottom: 24px;
+		flex-shrink: 0;
 	}
 
 	.sidebar-header h2 {
@@ -1080,8 +1071,12 @@
 
 	.sections-scroll {
 		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
+		overflow-x: hidden;
 		padding-right: 4px;
+		-webkit-overflow-scrolling: touch;
+		overscroll-behavior: contain;
 	}
 
 	.sections-scroll::-webkit-scrollbar {
@@ -1130,28 +1125,32 @@
 	.card {
 		position: relative;
 		background: white;
-		border-radius: 20px;
-		padding: 20px;
-		border: 1px solid rgba(0, 0, 0, 0.05);
+		border-radius: 18px;
+		padding: 14px 14px 12px;
+		border: 1px solid rgba(0, 0, 0, 0.06);
 		transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 		cursor: pointer;
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
+		display: block;
+		width: 100%;
+		box-sizing: border-box;
 	}
 
 	.event-card {
-		background: linear-gradient(to right bottom, #ffffff, #f8fafc);
+		background: #ffffff;
 	}
 
 	.card:hover {
-		transform: scale(1.02);
-		box-shadow: 0 15px 30px rgba(0, 0, 0, 0.08);
-		border-color: var(--primary);
+		transform: translateY(-1px);
+		box-shadow: 0 12px 28px rgba(0, 0, 0, 0.08);
+		border-color: rgba(99, 102, 241, 0.35);
 	}
 
 	.card-content {
-		flex: 1;
+		width: 100%;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
 	}
 
 	.card-tag {
@@ -1164,27 +1163,34 @@
 
 	.card-title-row {
 		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin-bottom: 6px;
+		align-items: flex-start;
+		gap: 12px;
+	}
+
+	.card-title-stack {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
 	}
 
 	.event-card-domain {
-		font-size: 24px;
+		font-size: 22px;
 		flex-shrink: 0;
-		width: 36px;
-		height: 36px;
+		width: 42px;
+		height: 42px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		background: rgba(99, 102, 241, 0.1);
-		border-radius: 10px;
+		border-radius: 12px;
 	}
 
 	.event-card-thumb {
-		width: 36px;
-		height: 36px;
-		border-radius: 10px;
+		width: 42px;
+		height: 42px;
+		border-radius: 12px;
 		object-fit: cover;
 		flex-shrink: 0;
 	}
@@ -1192,13 +1198,38 @@
 	.card h4 {
 		margin: 0;
 		font-size: 16px;
-		font-weight: 700;
-		color: var(--text-main);
-		flex: 1;
+		font-weight: 800;
+		color: #0f172a;
+		line-height: 1.25;
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+
+	.event-card-desc {
+		margin: 0;
+		font-size: 13px;
+		color: #475569;
+		line-height: 1.4;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
+	.spotlight-desc {
+		font-size: 11px;
+		color: var(--text-muted);
+		line-height: 1.35;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 	}
 
 	.card p {
-		margin: 0 0 12px 0;
+		margin: 0;
 		font-size: 13px;
 		color: var(--text-muted);
 		line-height: 1.5;
@@ -1206,15 +1237,37 @@
 
 	.card-footer {
 		display: flex;
-		gap: 12px;
-		font-size: 11px;
-		color: var(--text-muted);
-		font-weight: 500;
+		flex-wrap: wrap;
+		gap: 6px 10px;
+		font-size: 12px;
+		color: #64748b;
+		font-weight: 600;
+		line-height: 1.3;
+	}
+
+	.card-footer-inline {
+		flex-wrap: nowrap;
+		align-items: center;
+		min-width: 0;
+	}
+
+	.card-footer-inline span {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.card-footer-inline .meta-dot {
+		flex-shrink: 0;
+		opacity: 0.55;
 	}
 
 	.card-actions {
 		display: flex;
-		margin-top: 10px;
+		flex-wrap: wrap;
+		margin-top: 0;
+		max-width: 100%;
 	}
 
 	.go-btn {
@@ -1271,11 +1324,13 @@
 			left: 0;
 			bottom: 0;
 			width: 100%;
-			height: min(50vh, calc(100dvh - 120px));
-			border-radius: 32px 32px 0 0;
+			height: min(62dvh, calc(100dvh - 96px));
+			max-height: calc(100dvh - 96px);
+			border-radius: 24px 24px 0 0;
 			transform: translateY(0);
 			padding-bottom: env(safe-area-inset-bottom, 0px);
 			box-sizing: border-box;
+			background: rgba(248, 250, 252, 0.97);
 		}
 
 		.sidebar-container.minimized {
@@ -1283,16 +1338,17 @@
 			bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 			left: 16px;
 			right: auto;
-			width: 140px; /* Reduced by ~10% for mobile compacting */
-			height: 40px; /* Compact height */
+			width: 140px;
+			height: 40px;
+			max-height: none;
 			border-radius: 20px;
 			background: var(--bg-glass);
-			box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12); /* Matching shadow style */
+			box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12);
 		}
 
 		.sidebar-container.minimized .expand-pill {
 			display: flex;
-			font-size: 11px; /* Scaled down labels */
+			font-size: 11px;
 		}
 
 		.sidebar-container.minimized .content-wrapper {
@@ -1306,8 +1362,10 @@
 			width: auto;
 			max-width: none;
 			transform: none;
-			height: auto; /* Ensure auto height on mobile nav */
-			overflow: visible; /* Prevent clipping of trip-sheet on mobile */
+			height: auto;
+			max-height: none;
+			overflow: visible;
+			background: transparent;
 		}
 
 		.trip-sheet {
@@ -1394,7 +1452,7 @@
 		}
 
 		.trip-hero-to {
-			display: none; /* Hide destination label to save space */
+			display: none;
 		}
 
 		.trip-actions {
@@ -1415,7 +1473,7 @@
 		}
 
 		.trip-btn .btn-text {
-			display: none; /* Hide text, only show icons on mobile */
+			display: none;
 		}
 
 		.trip-btn .icon {
@@ -1424,27 +1482,86 @@
 		}
 
 		.trip-spotlights {
-			display: none !important; /* Hide spotlights during navigation on mobile */
+			display: none !important;
 		}
 
 		.sheet-handle {
-			display: none; /* Hide handle when floating pill is used */
+			display: none;
 		}
 
 		.campus-blocks-alert {
-			margin: 0 12px 12px;
+			margin: 0 0 12px;
+			flex-shrink: 0;
 		}
 
 		.content-wrapper {
-			padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+			padding: 14px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+			height: 100%;
+			min-height: 0;
+		}
+
+		.sidebar-header .header-main {
+			margin-bottom: 12px;
 		}
 
 		.sidebar-header h2 {
-			font-size: 22px;
+			font-size: 20px;
+		}
+
+		.sidebar-header p {
+			font-size: 12px;
+		}
+
+		.ui-section {
+			margin-bottom: 22px;
+		}
+
+		.section-title {
+			margin-bottom: 10px;
+		}
+
+		.section-title h3 {
+			font-size: 15px;
+		}
+
+		.cards-grid {
+			gap: 10px;
 		}
 
 		.card {
-			padding: 16px;
+			padding: 12px;
+			border-radius: 16px;
+			box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+		}
+
+		.card:hover {
+			transform: none;
+		}
+
+		.card h4 {
+			font-size: 16px;
+			line-height: 1.3;
+		}
+
+		.event-card-desc {
+			font-size: 13px;
+			-webkit-line-clamp: 3;
+			line-clamp: 3;
+			color: #334155;
+		}
+
+		.card-footer {
+			font-size: 12px;
+		}
+
+		.event-card-domain,
+		.event-card-thumb {
+			width: 44px;
+			height: 44px;
+		}
+
+		.right-arrow {
+			display: none;
 		}
 	}
 
@@ -1485,10 +1602,11 @@
 	}
 
 	.right-arrow {
-		font-size: 18px;
+		font-size: 16px;
 		color: var(--primary);
 		font-weight: 700;
-		margin-left: 12px;
+		margin-top: 8px;
+		flex-shrink: 0;
 		transition: transform 0.2s ease;
 	}
 

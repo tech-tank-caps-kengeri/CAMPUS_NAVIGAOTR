@@ -16,6 +16,8 @@
 	let events = [];
 	let cachedImageUrls = {};
 	let activeCarouselEvent = null;
+	let showAllEvents = false;
+	const EVENT_PREVIEW_LIMIT = 3;
 
 	async function getCachedImage(src) {
 		if (!src) return '';
@@ -119,8 +121,17 @@
 		})
 		.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
+	$: visibleEvents = showAllEvents
+		? activeEvents
+		: activeEvents.slice(0, EVENT_PREVIEW_LIMIT);
+	$: hiddenEventCount = Math.max(0, activeEvents.length - EVENT_PREVIEW_LIMIT);
+
+	$: if (blockName || highlightedVenue) {
+		showAllEvents = false;
+	}
+
 	$: if (activeEvents) {
-		activeEvents.forEach((event) => {
+		activeEvents.slice(0, showAllEvents ? activeEvents.length : EVENT_PREVIEW_LIMIT).forEach((event) => {
 			if (event.poster) {
 				getCachedImage(event.poster);
 			}
@@ -310,14 +321,12 @@
 						<span class="indoor-label">Indoors</span>
 					</button>
 				{/if}
-				<button class="close-btn" on:click={onClose}>×</button>
+				<button class="close-btn" on:click={onClose} aria-label="Close">×</button>
 			</div>
 		</div>
 		<div class="popup-content">
-			<h4>Sub Venues</h4>
-
 			{#if activeEvents && activeEvents.length > 0}
-				<div class="event-poster-strip">
+				<div class="event-poster-strip desktop-only-events">
 					<div class="event-strip-heading">Coming up in this block</div>
 					<div class="event-poster-grid">
 						{#each activeEvents.slice(0, 3) as event}
@@ -340,13 +349,14 @@
 									<div class="event-poster-meta">
 										{event.location?.name || event.venue || ''} · {formatDate(event.date)}
 									</div>
-									<EventPocCall {event} compact />
 								</div>
 							</div>
 						{/each}
 					</div>
 				</div>
 			{/if}
+
+			<h4>Sub Venues</h4>
 
 			{#if floors}
 				<div class="floors-container">
@@ -423,7 +433,7 @@
 						<span class="events-count">{activeEvents.length}</span>
 					</div>
 					<ul class="events-list">
-						{#each activeEvents as event}
+						{#each visibleEvents as event}
 							<li class="event-item">
 								{#if event.poster}
 									<img
@@ -439,13 +449,25 @@
 								<div class="event-details">
 									<div class="event-title">{event.title}</div>
 									<div class="event-meta">
-										{event.location?.name || event.venue || ''} • {formatDate(event.date)}
+										{formatDate(event.date)}
+										{#if event.location?.name || event.venue}
+											· {event.location?.name || event.venue}
+										{/if}
 									</div>
 									<EventPocCall {event} compact />
 								</div>
 							</li>
 						{/each}
 					</ul>
+					{#if hiddenEventCount > 0 || showAllEvents}
+						<button
+							type="button"
+							class="events-toggle"
+							on:click={() => (showAllEvents = !showAllEvents)}
+						>
+							{showAllEvents ? 'Show fewer events' : `Show ${hiddenEventCount} more events`}
+						</button>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -478,108 +500,159 @@
 	.popup-container {
 		position: fixed;
 		top: 20px;
-		left: 480px; /* Side-by-side with the brand bar on desktop to prevent overlap */
-		width: 280px;
+		left: 480px;
+		width: 300px;
 		max-height: calc(100vh - 40px);
-		overflow-y: auto;
-		background-color: rgba(255, 255, 255, 0.94);
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		background-color: rgba(255, 255, 255, 0.96);
 		backdrop-filter: blur(12px);
 		-webkit-backdrop-filter: blur(12px);
 		border: 1px solid rgba(255, 255, 255, 0.6);
 		border-radius: 16px;
-		padding: 16px;
+		padding: 0;
 		z-index: 2000;
 		box-shadow: 0 12px 35px rgba(0, 0, 0, 0.15);
-		color: #333;
+		color: #0f172a;
 		box-sizing: border-box;
-		transition: all 0.3s ease;
 	}
 
-	.popup-container::-webkit-scrollbar {
+	.popup-content {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
+		padding: 12px 16px 16px;
+		-webkit-overflow-scrolling: touch;
+		overscroll-behavior: contain;
+	}
+
+	.popup-container::-webkit-scrollbar,
+	.popup-content::-webkit-scrollbar {
 		width: 4px;
 	}
 
-	.popup-container::-webkit-scrollbar-thumb {
+	.popup-container::-webkit-scrollbar-thumb,
+	.popup-content::-webkit-scrollbar-thumb {
 		background: rgba(0, 0, 0, 0.12);
 		border-radius: 10px;
 	}
 
 	@media (max-width: 900px) {
 		.popup-container {
-			top: 72px; /* Clean floating offset below brand bar */
+			top: 72px;
 			left: 12px;
-			right: 12px;
-			width: auto;
-			max-width: 300px; /* Reduced overall drawer width on mobile */
-			max-height: 50vh;
-			border-radius: 14px;
-			padding: 12px;
-			box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
-		}
-
-		h3 {
-			font-size: 14px; /* Titles scale ~14-16px */
-		}
-
-		h4 {
-			font-size: 10px; /* Section headers */
-		}
-
-		.floors-container {
-			gap: 10px; /* Dropdown spacing slightly loosened up */
-		}
-
-		.floor-header {
-			padding: 8px 12px; /* Increased inner padding slightly */
-			font-size: 11px; /* Floor headers ~11-12px */
-		}
-
-		.navigable-venue {
-			padding: 8px 12px; /* Increased inner padding slightly */
-			font-size: 11px; /* Sub venue labels ~11px */
+			right: auto;
+			width: min(340px, calc(100vw - 24px));
+			max-height: calc(100dvh - 96px);
 		}
 	}
 
 	@media (max-width: 768px) {
 		.popup-container {
 			top: auto;
-			bottom: 80px;
-			left: 50%;
-			right: auto;
-			transform: translateX(-50%);
-			width: calc(100vw - 32px);
-			max-width: 380px;
-			max-height: 42vh;
-			border-radius: 20px;
-			background-color: rgba(255, 255, 255, 0.96);
-			backdrop-filter: blur(20px);
-			-webkit-backdrop-filter: blur(20px);
-			box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
-			border: 1px solid rgba(255, 255, 255, 0.8);
-			padding: 14px;
-			z-index: 1800;
+			bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+			left: 12px;
+			right: 12px;
+			transform: none;
+			width: auto;
+			max-width: none;
+			height: auto;
+			max-height: min(38dvh, 320px);
+			border-radius: 18px;
+			background-color: #ffffff;
+			backdrop-filter: blur(16px);
+			-webkit-backdrop-filter: blur(16px);
+			box-shadow: 0 10px 32px rgba(15, 23, 42, 0.2);
+			border: 1px solid rgba(15, 23, 42, 0.08);
+			padding: 0;
+			padding-bottom: 0;
+			z-index: 2200;
 		}
 
-		h3 {
+		.popup-content {
+			padding: 8px 12px 12px;
+		}
+
+		.popup-header {
+			padding: 10px 12px 8px;
+			margin-bottom: 0;
+		}
+
+		.popup-header h3 {
 			font-size: 15px;
+			line-height: 1.25;
 		}
 
-		h4 {
+		.popup-content > h4 {
 			font-size: 11px;
+			margin: 2px 0 8px;
+		}
+
+		.desktop-only-events {
+			display: none !important;
 		}
 
 		.floors-container {
-			gap: 8px;
+			gap: 6px;
 		}
 
 		.floor-header {
-			padding: 8px 12px;
-			font-size: 12px;
+			padding: 10px 12px;
+			font-size: 13px;
 		}
 
 		.navigable-venue {
-			padding: 8px 12px;
-			font-size: 12px;
+			padding: 10px 12px;
+			font-size: 14px;
+			min-height: 40px;
+		}
+
+		.venue-name {
+			font-size: 14px;
+			font-weight: 600;
+			color: #0f172a;
+		}
+
+		.venue-detail {
+			font-size: 11px;
+		}
+
+		.event-title {
+			font-size: 13px !important;
+		}
+
+		.event-item-desc {
+			font-size: 12px !important;
+			-webkit-line-clamp: 1;
+			line-clamp: 1;
+		}
+
+		.event-meta {
+			font-size: 11px !important;
+		}
+
+		.event-item {
+			align-items: flex-start;
+			gap: 8px;
+			padding: 8px;
+		}
+
+		.close-btn {
+			width: 32px;
+			height: 32px;
+			font-size: 1.4rem;
+			background: rgba(15, 23, 42, 0.05);
+		}
+
+		.indoor-btn {
+			padding: 6px 10px;
+			font-size: 11px;
+		}
+
+		.indoor-label {
+			font-size: 10px;
 		}
 	}
 
@@ -587,10 +660,12 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		margin-bottom: 10px;
+		margin-bottom: 0;
 		border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-		padding-bottom: 8px;
+		padding: 14px 16px 12px;
 		gap: 8px;
+		flex-shrink: 0;
+		background: rgba(255, 255, 255, 0.98);
 	}
 
 	.popup-header-actions {
@@ -636,6 +711,8 @@
 		font-size: 1.1rem;
 		font-weight: 700;
 		color: #073a60;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	h4 {
@@ -658,8 +735,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 24px;
-		height: 24px;
+		width: 28px;
+		height: 28px;
 		border-radius: 50%;
 		transition: all 0.2s ease;
 	}
@@ -750,6 +827,8 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
+		min-width: 0;
+		flex: 1;
 	}
 
 	.nav-icon {
@@ -894,6 +973,18 @@
 		word-break: break-word;
 	}
 
+	.event-poster-desc {
+		margin-top: 4px;
+		font-size: 11px;
+		color: #64748b;
+		line-height: 1.35;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
 	.event-poster-meta {
 		margin-top: 4px;
 		font-size: 11px;
@@ -928,6 +1019,23 @@
 		font-weight: 700;
 	}
 
+	.events-toggle {
+		width: 100%;
+		margin-top: 8px;
+		padding: 8px 10px;
+		border: 1px dashed rgba(99, 102, 241, 0.45);
+		border-radius: 10px;
+		background: rgba(99, 102, 241, 0.06);
+		color: #4338ca;
+		font-size: 12px;
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.events-toggle:active {
+		background: rgba(99, 102, 241, 0.12);
+	}
+
 	.events-list {
 		display: flex;
 		flex-direction: column;
@@ -939,19 +1047,18 @@
 
 	.event-item {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: 12px;
 		background: rgba(255, 255, 255, 0.85);
 		border: 1px solid rgba(15, 23, 42, 0.08);
 		border-radius: 12px;
-		padding: 8px 12px;
+		padding: 10px 12px;
 		transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 	}
 
 	.event-item:hover {
 		background: #ffffff;
 		border-color: rgba(99, 102, 241, 0.35);
-		transform: translateY(-2px);
 		box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
 	}
 
@@ -964,28 +1071,46 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 24px;
-		height: 24px;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
 	}
 
 	.event-details {
 		flex: 1;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
 	}
 
 	.event-title {
-		font-size: 0.85rem;
-		font-weight: 600;
-		color: #1e293b;
+		font-size: 0.95rem;
+		font-weight: 700;
+		color: #0f172a;
 		line-height: 1.3;
-		margin-bottom: 2px;
+		margin-bottom: 0;
 		text-align: left;
+		overflow-wrap: anywhere;
+	}
+
+	.event-item-desc {
+		font-size: 0.8rem;
+		color: #475569;
+		line-height: 1.35;
+		margin-bottom: 0;
+		text-align: left;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 	}
 
 	.event-meta {
-		font-size: 0.72rem;
+		font-size: 0.75rem;
 		color: #64748b;
-		font-weight: 500;
+		font-weight: 600;
 		text-align: left;
 	}
 

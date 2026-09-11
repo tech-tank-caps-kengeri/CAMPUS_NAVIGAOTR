@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
 
 	let username = '';
 	let password = '';
@@ -8,6 +9,9 @@
 	let loading = false;
 
 	onMount(async () => {
+		if ($page.url.searchParams.get('expired') === '1') {
+			error = 'Your event access has expired (valid only through the event day).';
+		}
 		// Check if already logged in
 		const res = await fetch('/api/auth/me');
 		if (res.ok) {

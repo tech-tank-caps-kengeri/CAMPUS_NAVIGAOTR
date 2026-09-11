@@ -3,7 +3,18 @@
 	import { goto } from '$app/navigation';
 	import RouteBlockPreview from '$lib/components/RouteBlockPreview.svelte';
 	import { getBlockPreview } from '$lib/route-blocks-catalog.js';
-	import { userCanCreateEvents, userCanEditEvent, userCanManageRoutes } from '$lib/permissions.js';
+	import {
+		userCanCreateEvents,
+		userCanEditEvent,
+		userCanManageRoutes,
+		userCanProposeRoutes,
+		userCanApproveRoutes,
+		userCanManageUsers,
+		userCanViewAnalytics,
+		userCanManageSmtp,
+		isFullAccessRole
+	} from '$lib/permissions.js';
+	import { getAllEventPocs } from '$lib/event-utils.js';
 
 	export let data;
 	const currentUser = data?.user || {
@@ -14,16 +25,92 @@
 
 	$: canCreateEvents = userCanCreateEvents(currentUser);
 	$: canManageRoutes = userCanManageRoutes(currentUser);
+	$: canProposeRoutes = userCanProposeRoutes(currentUser);
+	$: canApproveRoutes = userCanApproveRoutes(currentUser);
+	$: canManageUsers = userCanManageUsers(currentUser);
+	$: canViewAnalytics = userCanViewAnalytics(currentUser);
+	$: canManageSmtp = userCanManageSmtp(currentUser);
+	$: isEventContact = currentUser.role === 'event_contact';
 	$: canSeeEventsTab =
-		currentUser.role === 'admin' || currentUser.role === 'editor' || currentUser.role === 'viewer';
-	$: canSeeRoutesTab = canManageRoutes;
+		isFullAccessRole(currentUser.role) ||
+		currentUser.role === 'editor' ||
+		currentUser.role === 'viewer' ||
+		isEventContact;
+	$: canSeeRoutesTab = canManageRoutes || canProposeRoutes;
 
-	let activeTab = 'events'; // 'events' | 'users' | 'routes'
+	let activeTab = 'events'; // 'events' | 'users' | 'routes' | 'analytics' | 'email'
 	let events = [];
 	let loading = true;
 	let showAddForm = false;
 	let editingEvent = null;
 	let useCustomLocation = false;
+
+	// Analytics
+	let analyticsSummary = null;
+	let loadingAnalytics = false;
+	let analyticsError = '';
+	let analyticsWarning = '';
+
+	// Event list search + filters
+	let eventSearchQuery = '';
+	let eventFilterVisibility = 'all'; // all | visible | hidden
+	let eventFilterWhen = 'all'; // all | upcoming | today | past
+
+	function eventDateKey(event) {
+		return String(event?.date || '').slice(0, 10);
+	}
+
+	function todayDateKey() {
+		return new Intl.DateTimeFormat('en-CA', {
+			timeZone: 'Asia/Kolkata',
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		}).format(new Date());
+	}
+
+	$: filteredEvents = (() => {
+		const q = eventSearchQuery.trim().toLowerCase();
+		const today = todayDateKey();
+		return events.filter((event) => {
+			if (eventFilterVisibility === 'visible' && event.hidden) return false;
+			if (eventFilterVisibility === 'hidden' && !event.hidden) return false;
+
+			const d = eventDateKey(event);
+			if (eventFilterWhen === 'upcoming' && (!d || d < today)) return false;
+			if (eventFilterWhen === 'today' && d !== today) return false;
+			if (eventFilterWhen === 'past' && (!d || d >= today)) return false;
+
+			if (!q) return true;
+			const hay = [
+				event.title,
+				event.description,
+				event.venue,
+				event.location?.name,
+				event.facultyPocName,
+				event.facultyPocEmail,
+				event.studentPocName1,
+				event.studentPocEmail1,
+				event.studentPocName2,
+				event.studentPocEmail2,
+				event.pocName,
+				event.date
+			]
+				.filter(Boolean)
+				.join(' ')
+				.toLowerCase();
+			return hay.includes(q);
+		});
+	})();
+
+	$: eventFiltersActive =
+		eventFilterVisibility !== 'all' || eventFilterWhen !== 'all' || Boolean(eventSearchQuery.trim());
+
+	function clearEventFilters() {
+		eventSearchQuery = '';
+		eventFilterVisibility = 'all';
+		eventFilterWhen = 'all';
+	}
 
 	// Route blocks
 	let routeBlocks = [];
@@ -131,6 +218,15 @@
 		}
 	}
 
+	function openLocationDropdown() {
+		if (useCustomLocation) return;
+		if (!predefinedLocations.length) {
+			loadCampusLocations().then(() => filterLocations());
+			return;
+		}
+		filterLocations();
+	}
+
 	// Form fields for events
 	let formData = {
 		title: '',
@@ -142,19 +238,94 @@
 		poster: '',
 		facultyPocName: '',
 		facultyPocPhone: '',
+		facultyPocEmail: '',
 		studentPocName1: '',
 		studentPocPhone1: '',
+		studentPocEmail1: '',
 		studentPocName2: '',
-		studentPocPhone2: ''
+		studentPocPhone2: '',
+		studentPocEmail2: '',
+		hidden: false,
+		notifyContacts: false
 	};
+
+	// SMTP settings (super admin)
+	let smtpForm = {
+		enabled: false,
+		host: '',
+		port: 587,
+		secure: false,
+		user: '',
+		pass: '',
+		fromEmail: '',
+		fromName: 'CAPS Kengeri Campus Navigator',
+		greeting: 'Greetings from CAPS Kengeri',
+		hasPassword: false
+	};
+	let smtpTestTo = '';
+	let loadingSmtp = false;
+	let smtpMessage = '';
+	let canApplyBlocksDirectly = true;
 
 	onMount(async () => {
 		const tasks = [loadCampusLocations(), loadEvents()];
-		if (canManageRoutes) tasks.push(loadRouteBlocks());
-		if (currentUser.role === 'admin') tasks.push(loadUsers());
+		if (canManageRoutes || canProposeRoutes) tasks.push(loadRouteBlocks());
+		if (canManageUsers) tasks.push(loadUsers());
 		await Promise.all(tasks);
 		if (!canSeeEventsTab && canSeeRoutesTab) activeTab = 'routes';
+		else if (!canSeeEventsTab && canViewAnalytics) activeTab = 'analytics';
 	});
+
+	async function loadAnalytics() {
+		if (!canViewAnalytics) return;
+		loadingAnalytics = true;
+		analyticsError = '';
+		analyticsWarning = '';
+		try {
+			const res = await fetch('/api/analytics/summary');
+			if (res.status === 403) {
+				analyticsError = 'Analytics is only available to admins';
+				analyticsSummary = null;
+				return;
+			}
+			if (!res.ok) {
+				analyticsError = 'Could not load analytics';
+				analyticsSummary = null;
+				return;
+			}
+			analyticsSummary = await res.json();
+			analyticsWarning = analyticsSummary?.warning || '';
+		} catch {
+			analyticsError = 'Could not load analytics';
+			analyticsSummary = null;
+		} finally {
+			loadingAnalytics = false;
+		}
+	}
+
+	function formatHourLabel(hour) {
+		const h = Number(hour);
+		const suffix = h >= 12 ? 'PM' : 'AM';
+		const display = h % 12 === 0 ? 12 : h % 12;
+		return `${display}:00 ${suffix}`;
+	}
+
+	function relativeTime(iso) {
+		if (!iso) return '';
+		const diff = Date.now() - new Date(iso).getTime();
+		const mins = Math.floor(diff / 60000);
+		if (mins < 1) return 'just now';
+		if (mins < 60) return `${mins}m ago`;
+		const hrs = Math.floor(mins / 60);
+		if (hrs < 24) return `${hrs}h ago`;
+		const days = Math.floor(hrs / 24);
+		return `${days}d ago`;
+	}
+
+	function peakBarWidth(count, maxCount) {
+		if (!maxCount) return 0;
+		return Math.max(4, Math.round((count / maxCount) * 100));
+	}
 
 	async function loadRouteBlocks() {
 		loadingBlocks = true;
@@ -166,11 +337,114 @@
 				blockableRoads = data.roads || [];
 				blockableEntrances = data.entrances || [];
 				blockablePlaces = data.places || [];
+				canApplyBlocksDirectly = data.canApplyDirectly !== false;
 			}
 		} catch (err) {
 			console.error('Error loading route blocks:', err);
 		} finally {
 			loadingBlocks = false;
+		}
+	}
+
+	async function loadSmtpSettings() {
+		if (!canManageSmtp) return;
+		loadingSmtp = true;
+		smtpMessage = '';
+		try {
+			const res = await fetch('/api/settings/smtp');
+			if (res.ok) {
+				const data = await res.json();
+				smtpForm = {
+					enabled: data.enabled === true,
+					host: data.host || '',
+					port: data.port || 587,
+					secure: data.secure === true,
+					user: data.user || '',
+					pass: data.pass || '',
+					fromEmail: data.fromEmail || '',
+					fromName: data.fromName || 'CAPS Kengeri Campus Navigator',
+					greeting: data.greeting || 'Greetings from CAPS Kengeri',
+					hasPassword: data.hasPassword === true
+				};
+			}
+		} catch (err) {
+			console.error('Error loading SMTP:', err);
+		} finally {
+			loadingSmtp = false;
+		}
+	}
+
+	async function saveSmtpSettings() {
+		smtpMessage = '';
+		try {
+			const res = await fetch('/api/settings/smtp', {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(smtpForm)
+			});
+			const data = await res.json();
+			if (!res.ok) {
+				smtpMessage = data.error || 'Failed to save';
+				return;
+			}
+			smtpForm = { ...smtpForm, ...data, pass: data.pass || '********', hasPassword: data.hasPassword };
+			smtpMessage = 'SMTP settings saved.';
+		} catch {
+			smtpMessage = 'Failed to save SMTP settings';
+		}
+	}
+
+	async function sendSmtpTest() {
+		smtpMessage = '';
+		try {
+			const res = await fetch('/api/settings/smtp', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ to: smtpTestTo })
+			});
+			const data = await res.json();
+			smtpMessage = res.ok ? 'Test email sent.' : data.error || 'Test failed';
+		} catch {
+			smtpMessage = 'Test email failed';
+		}
+	}
+
+	async function approveBlock(block, status) {
+		try {
+			const res = await fetch(`/api/route-blocks/${block.id}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ status })
+			});
+			if (res.ok) await loadRouteBlocks();
+			else {
+				const err = await res.json();
+				alert(err.error || 'Failed to update request');
+			}
+		} catch {
+			alert('Failed to update request');
+		}
+	}
+
+	async function toggleEventHidden(event) {
+		if (!canEditEventUi(event)) return;
+		try {
+			const res = await fetch(`/api/events/${event.id}`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					...event,
+					hidden: !event.hidden,
+					location: event.location || {
+						name: event.venue || event.locationName || 'Campus',
+						coordinates: event.location?.coordinates || event.coordinates || [77.5, 12.9]
+					}
+				})
+			});
+			if (res.ok) await loadEvents();
+			else alert('Failed to update visibility');
+		} catch {
+			alert('Failed to update visibility');
 		}
 	}
 
@@ -256,8 +530,12 @@
 				})
 			});
 			if (res.ok) {
+				const block = await res.json();
 				await loadRouteBlocks();
 				resetBlockForm();
+				if (block.status === 'pending') {
+					alert('Route block request submitted. It will apply after Super Admin approval.');
+				}
 			} else {
 				const err = await res.json();
 				alert(err.error || 'Failed to create block');
@@ -308,7 +586,7 @@
 	}
 
 	async function loadUsers() {
-		if (currentUser.role !== 'admin') return;
+		if (!canManageUsers) return;
 		loadingUsers = true;
 		try {
 			const res = await fetch('/api/users');
@@ -346,10 +624,15 @@
 			poster: event.poster || '',
 			facultyPocName: event.facultyPocName || '',
 			facultyPocPhone: event.facultyPocPhone || '',
+			facultyPocEmail: event.facultyPocEmail || '',
 			studentPocName1: event.studentPocName1 || '',
 			studentPocPhone1: event.studentPocPhone1 || '',
+			studentPocEmail1: event.studentPocEmail1 || '',
 			studentPocName2: event.studentPocName2 || '',
-			studentPocPhone2: event.studentPocPhone2 || ''
+			studentPocPhone2: event.studentPocPhone2 || '',
+			studentPocEmail2: event.studentPocEmail2 || '',
+			hidden: event.hidden === true,
+			notifyContacts: false
 		};
 		locationSearchQuery = event.location?.name || event.venue || '';
 		editingEvent = event;
@@ -367,10 +650,15 @@
 			poster: '',
 			facultyPocName: '',
 			facultyPocPhone: '',
+			facultyPocEmail: '',
 			studentPocName1: '',
 			studentPocPhone1: '',
+			studentPocEmail1: '',
 			studentPocName2: '',
-			studentPocPhone2: ''
+			studentPocPhone2: '',
+			studentPocEmail2: '',
+			hidden: false,
+			notifyContacts: false
 		};
 		locationSearchQuery = '';
 		useCustomLocation = false;
@@ -383,25 +671,33 @@
 		if (editingEvent && !canEditEventUi(editingEvent)) return;
 		if (!editingEvent && !canCreateEvents) return;
 
+		const coordinates = parseCoordinates(formData.coordinates);
+		if (!formData.locationName?.trim() || coordinates.length !== 2) {
+			alert('Please select a location (or enter a valid custom name and coordinates).');
+			return;
+		}
+
 		const eventData = {
 			title: formData.title,
 			description: formData.description,
 			date: formData.date,
 			time: formData.time,
 			location: {
-				name: formData.locationName,
-				coordinates:
-					formData.coordinates.length === 2
-						? formData.coordinates
-						: parseCoordinates(formData.coordinates)
+				name: formData.locationName.trim(),
+				coordinates
 			},
 			poster: formData.poster || undefined,
 			facultyPocName: formData.facultyPocName || undefined,
 			facultyPocPhone: formData.facultyPocPhone || undefined,
+			facultyPocEmail: formData.facultyPocEmail || undefined,
 			studentPocName1: formData.studentPocName1 || undefined,
 			studentPocPhone1: formData.studentPocPhone1 || undefined,
+			studentPocEmail1: formData.studentPocEmail1 || undefined,
 			studentPocName2: formData.studentPocName2 || undefined,
-			studentPocPhone2: formData.studentPocPhone2 || undefined
+			studentPocPhone2: formData.studentPocPhone2 || undefined,
+			studentPocEmail2: formData.studentPocEmail2 || undefined,
+			hidden: formData.hidden === true,
+			notifyContacts: canCreateEvents && formData.notifyContacts === true
 		};
 
 		try {
@@ -421,8 +717,19 @@
 			}
 
 			if (res.ok) {
+				const saved = await res.json();
 				await loadEvents();
 				resetForm();
+				if (saved.invite) {
+					const parts = [
+						`Access accounts: ${saved.invite.invited || 0}`,
+						`Emails sent: ${saved.invite.emailed || 0}`
+					];
+					if (saved.invite.errors?.length) {
+						parts.push(`Issues: ${saved.invite.errors.join('; ')}`);
+					}
+					alert(parts.join('\n'));
+				}
 			} else {
 				const error = await res.json();
 				alert(error.error || 'Failed to save event');
@@ -573,7 +880,13 @@
 <div class="dashboard">
 	<header class="header">
 		<div class="header-content">
-			<h1>Dashboard ({currentUser.role === 'admin' ? 'Super Admin' : currentUser.role})</h1>
+			<h1>
+				Dashboard ({isFullAccessRole(currentUser.role)
+					? 'Super Admin'
+					: currentUser.role === 'event_contact'
+						? 'Event Contact'
+						: currentUser.role})
+			</h1>
 			<div class="header-actions">
 				<a href="/" class="btn btn-secondary">View Map</a>
 				<button on:click={handleLogout} class="btn btn-secondary">Logout</button>
@@ -582,7 +895,7 @@
 	</header>
 
 	<main class="main-content">
-		{#if canSeeEventsTab || canSeeRoutesTab || currentUser.role === 'admin'}
+		{#if canSeeEventsTab || canSeeRoutesTab || canManageUsers || canViewAnalytics || canManageSmtp}
 			<div class="tab-navigation">
 				{#if canSeeEventsTab}
 					<button
@@ -605,7 +918,19 @@
 						🚧 Route Blocks
 					</button>
 				{/if}
-				{#if currentUser.role === 'admin'}
+				{#if canViewAnalytics}
+					<button
+						class="tab-btn"
+						class:active={activeTab === 'analytics'}
+						on:click={() => {
+							activeTab = 'analytics';
+							loadAnalytics();
+						}}
+					>
+						📊 Analytics
+					</button>
+				{/if}
+				{#if canManageUsers}
 					<button
 						class="tab-btn"
 						class:active={activeTab === 'users'}
@@ -617,12 +942,67 @@
 						👥 User Management
 					</button>
 				{/if}
+				{#if canManageSmtp}
+					<button
+						class="tab-btn"
+						class:active={activeTab === 'email'}
+						on:click={() => {
+							activeTab = 'email';
+							loadSmtpSettings();
+						}}
+					>
+						✉️ Email / SMTP
+					</button>
+				{/if}
 			</div>
 		{/if}
 
 		{#if activeTab === 'events' && canSeeEventsTab}
 			<div class="tab-pane">
-				<div class="controls">
+				<div class="controls controls-row event-filters-bar">
+					<div class="event-search-wrap">
+						<input
+							type="search"
+							class="event-search-input"
+							bind:value={eventSearchQuery}
+							placeholder="Search title, venue, POC, email, date…"
+							aria-label="Search events"
+						/>
+						{#if eventSearchQuery.trim()}
+							<button
+								type="button"
+								class="event-search-clear"
+								on:click={() => (eventSearchQuery = '')}
+								aria-label="Clear search"
+							>
+								×
+							</button>
+						{/if}
+					</div>
+					<select
+						class="event-filter-select"
+						bind:value={eventFilterWhen}
+						aria-label="Filter by date"
+					>
+						<option value="all">All dates</option>
+						<option value="upcoming">Upcoming</option>
+						<option value="today">Today</option>
+						<option value="past">Past</option>
+					</select>
+					<select
+						class="event-filter-select"
+						bind:value={eventFilterVisibility}
+						aria-label="Filter by visibility"
+					>
+						<option value="all">All visibility</option>
+						<option value="visible">Shown on map</option>
+						<option value="hidden">Hidden</option>
+					</select>
+					{#if eventFiltersActive}
+						<button type="button" class="btn btn-secondary event-filter-clear" on:click={clearEventFilters}
+							>Clear</button
+						>
+					{/if}
 					{#if canCreateEvents}
 						<button on:click={showAdd} class="btn btn-primary">+ Add Event</button>
 					{/if}
@@ -630,292 +1010,408 @@
 
 				{#if loading}
 					<div class="loading">Loading events...</div>
-				{:else if showAddForm && (canCreateEvents || editingEvent)}
-					<div class="form-card">
-						<h2>{editingEvent ? 'Edit Event' : 'Add New Event'}</h2>
-						<form on:submit={handleSubmit}>
-							<div class="form-row">
-								<div class="form-group">
-									<label for="title">Event Title *</label>
-									<input
-										id="title"
-										type="text"
-										bind:value={formData.title}
-										placeholder="e.g., Nexus Event"
-										required
-									/>
-								</div>
+				{:else}
+					<div class="events-list">
+						<h2>
+							Events ({filteredEvents.length}{eventFiltersActive ? ` of ${events.length}` : ''})
+						</h2>
+
+						{#if filteredEvents.length === 0}
+							<div class="empty-state">
+								<p>
+									{events.length === 0
+										? 'No events found. Create your first event!'
+										: 'No events match your filters.'}
+								</p>
 							</div>
+						{:else}
+							<div class="events-grid">
+								{#each filteredEvents as event}
+									<div class="event-card" class:event-hidden={event.hidden}>
+										<div class="event-header">
+											<h3>
+												{event.title}
+												{#if event.hidden}
+													<span class="status-pill">Hidden</span>
+												{/if}
+											</h3>
+											{#if canEditEventUi(event) || canCreateEvents}
+												<div class="event-actions">
+													{#if canEditEventUi(event)}
+														<button
+															on:click={() => showEdit(event)}
+															class="icon-btn"
+															title="Edit"
+														>
+															✏️
+														</button>
+														<button
+															on:click={() => toggleEventHidden(event)}
+															class="icon-btn"
+															title={event.hidden ? 'Show on map' : 'Stop showing on map'}
+														>
+															{event.hidden ? '👁️' : '🚫'}
+														</button>
+													{/if}
+													{#if canCreateEvents}
+														<button
+															on:click={() => handleDelete(event.id)}
+															class="icon-btn"
+															title="Delete"
+														>
+															🗑️
+														</button>
+													{/if}
+												</div>
+											{/if}
+										</div>
 
-							<div class="form-row">
-								<div class="form-group">
-									<label for="description">Description</label>
-									<textarea
-										id="description"
-										bind:value={formData.description}
-										placeholder="Event description..."
-										rows="3"
-									></textarea>
-								</div>
-							</div>
-
-							<div class="form-row">
-								<div class="form-group">
-									<label for="date">Date</label>
-									<input id="date" type="date" bind:value={formData.date} />
-								</div>
-
-								<div class="form-group">
-									<label for="time">Time</label>
-									<input id="time" type="time" bind:value={formData.time} />
-								</div>
-							</div>
-
-							<div class="form-row">
-								<div class="form-group full-width">
-									<label for="locationSearch">Location *</label>
-									<div class="autocomplete-container">
-										<input
-											id="locationSearch"
-											type="text"
-											bind:value={locationSearchQuery}
-											placeholder="Search location (e.g. Block 1, Chapel...)"
-											on:focus={() => (showDropdown = true)}
-											on:blur={() => setTimeout(() => (showDropdown = false), 200)}
-											on:input={filterLocations}
-											required={!useCustomLocation}
-											disabled={useCustomLocation}
-										/>
-
-										{#if showDropdown && filteredLocations.length > 0 && !useCustomLocation}
-											<ul class="autocomplete-dropdown">
-												{#each filteredLocations as location}
-													<li on:click={() => selectLocation(location)}>
-														📍 {location.name}
-													</li>
-												{/each}
-											</ul>
+										{#if event.description}
+											<p class="event-description">{event.description}</p>
 										{/if}
-									</div>
 
-									<div style="margin-top: 10px;">
-										<label
-											style="display: flex; align-items: center; gap: 8px; font-weight: normal; cursor: pointer; font-size: 13px; color: #4a5568;"
-										>
-											<input
-												type="checkbox"
-												bind:checked={useCustomLocation}
-												on:change={() => {
-													if (useCustomLocation) {
-														formData.locationName = '';
-														formData.coordinates = [];
-														locationSearchQuery = '';
-													} else {
-														formData.locationName = '';
-														formData.coordinates = [];
-													}
-												}}
-											/>
-											Use Custom Coordinates
-										</label>
-									</div>
-
-									{#if useCustomLocation}
-										<div class="custom-location-inputs" style="margin-top: 10px;">
-											<div class="form-group">
-												<label for="customLocationName">Custom Location Name *</label>
-												<input
-													id="customLocationName"
-													type="text"
-													bind:value={formData.locationName}
-													placeholder="e.g., Special Event Hall"
-													required={useCustomLocation}
-												/>
-											</div>
-											<div class="form-group" style="margin-top: 10px;">
-												<label for="customCoordinates">Coordinates (longitude, latitude) *</label>
-												<input
-													id="customCoordinates"
-													type="text"
-													value={coordsToString(formData.coordinates)}
-													on:input={(e) => (formData.coordinates = e.target.value)}
-													placeholder="e.g., 77.43716, 12.86190"
-													required={useCustomLocation}
-												/>
-											</div>
+										<div class="event-meta">
+											{#if event.date}
+												<div class="meta-item">📅 {event.date}</div>
+											{/if}
+											{#if event.time}
+												<div class="meta-item">🕐 {event.time}</div>
+											{/if}
+											{#if event.location?.name || event.venue}
+												<div class="meta-item">
+													📍 {event.location?.name || event.venue}
+												</div>
+											{/if}
+											{#each getAllEventPocs(event) as poc}
+												<div class="meta-item">
+													📞 {poc.role}{poc.name ? ` · ${poc.name}` : ''}{poc.phone
+														? ` · ${poc.phone}`
+														: ''}
+												</div>
+											{/each}
 										</div>
-									{/if}
-
-									{#if formData.locationName && !useCustomLocation}
-										<div
-											class="selected-location"
-											style="margin-top: 10px; color: #38a169; font-weight: 600;"
-										>
-											✅ Selected: <strong>{formData.locationName}</strong>
-										</div>
-									{/if}
-								</div>
+									</div>
+								{/each}
 							</div>
-
-							<div class="form-row">
-								<div class="form-group full-width">
-									<label for="poster">Poster Image URL (optional)</label>
-									<input
-										id="poster"
-										type="text"
-										bind:value={formData.poster}
-										placeholder="https://example.com/poster.jpg"
-									/>
-									<small>Leave empty to auto-generate a poster from event details</small>
-								</div>
-							</div>
-
-							<div class="form-row">
-								<div class="form-group">
-									<label for="facultyPocName">Faculty POC Name</label>
-									<input
-										id="facultyPocName"
-										type="text"
-										bind:value={formData.facultyPocName}
-										placeholder="Faculty contact name"
-									/>
-								</div>
-								<div class="form-group">
-									<label for="facultyPocPhone">Faculty POC Phone</label>
-									<input
-										id="facultyPocPhone"
-										type="tel"
-										bind:value={formData.facultyPocPhone}
-										placeholder="+91 98765 43210"
-									/>
-								</div>
-							</div>
-
-							<div class="form-row">
-								<div class="form-group">
-									<label for="studentPocName1">Student POC 1 Name</label>
-									<input
-										id="studentPocName1"
-										type="text"
-										bind:value={formData.studentPocName1}
-										placeholder="Student contact name"
-									/>
-								</div>
-								<div class="form-group">
-									<label for="studentPocPhone1">Student POC 1 Phone</label>
-									<input
-										id="studentPocPhone1"
-										type="tel"
-										bind:value={formData.studentPocPhone1}
-										placeholder="+91 98765 43210"
-									/>
-								</div>
-							</div>
-
-							<div class="form-row">
-								<div class="form-group">
-									<label for="studentPocName2">Student POC 2 Name</label>
-									<input
-										id="studentPocName2"
-										type="text"
-										bind:value={formData.studentPocName2}
-										placeholder="Student contact name"
-									/>
-								</div>
-								<div class="form-group">
-									<label for="studentPocPhone2">Student POC 2 Phone</label>
-									<input
-										id="studentPocPhone2"
-										type="tel"
-										bind:value={formData.studentPocPhone2}
-										placeholder="+91 98765 43210"
-									/>
-								</div>
-							</div>
-
-							<div class="form-actions">
-								<button type="button" on:click={resetForm} class="btn btn-secondary">Cancel</button>
-								<button type="submit" class="btn btn-primary">
-									{editingEvent ? 'Update Event' : 'Create Event'}
-								</button>
-							</div>
-						</form>
+						{/if}
 					</div>
 				{/if}
 
-				<div class="events-list">
-					<h2>All Events ({events.length})</h2>
+				{#if showAddForm && (canCreateEvents || editingEvent)}
+					<div
+						class="event-form-backdrop"
+						on:click|self={resetForm}
+						role="presentation"
+					>
+						<div
+							class="event-form-modal"
+							class:location-dropdown-open={showDropdown && !useCustomLocation}
+							role="dialog"
+							aria-modal="true"
+							aria-labelledby="event-form-title"
+						>
+							<div class="event-form-modal-header">
+								<h2 id="event-form-title">{editingEvent ? 'Edit Event' : 'Add New Event'}</h2>
+								<button type="button" class="modal-close" on:click={resetForm} aria-label="Close"
+									>×</button
+								>
+							</div>
+							<form
+								class="event-form-scroll"
+								class:location-dropdown-open={showDropdown && !useCustomLocation}
+								on:submit={handleSubmit}
+							>
+								<div class="form-row">
+									<div class="form-group">
+										<label for="title">Event Title *</label>
+										<input
+											id="title"
+											type="text"
+											bind:value={formData.title}
+											placeholder="e.g., Nexus Event"
+											required
+										/>
+									</div>
+								</div>
 
-					{#if events.length === 0}
-						<div class="empty-state">
-							<p>No events found. Create your first event!</p>
-						</div>
-					{:else}
-						<div class="events-grid">
-							{#each events as event}
-								<div class="event-card">
-									<div class="event-header">
-										<h3>{event.title}</h3>
-										{#if canEditEventUi(event) || canCreateEvents}
-											<div class="event-actions">
-												{#if canEditEventUi(event)}
-													<button on:click={() => showEdit(event)} class="icon-btn" title="Edit">
-														✏️
-													</button>
-												{/if}
-												{#if canCreateEvents}
-													<button
-														on:click={() => handleDelete(event.id)}
-														class="icon-btn"
-														title="Delete"
+								<div class="form-row">
+									<div class="form-group">
+										<label for="description">Description</label>
+										<textarea
+											id="description"
+											bind:value={formData.description}
+											placeholder="Event description..."
+											rows="3"
+										></textarea>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group">
+										<label for="date">Date</label>
+										<input id="date" type="date" bind:value={formData.date} />
+									</div>
+									<div class="form-group">
+										<label for="time">Time</label>
+										<input id="time" type="time" bind:value={formData.time} />
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group full-width">
+										<label for="locationSearch">Location *</label>
+										<div class="autocomplete-container" class:open={showDropdown && !useCustomLocation}>
+											<input
+												id="locationSearch"
+												type="text"
+												bind:value={locationSearchQuery}
+												placeholder="Search location (e.g. Block 1, Chapel...)"
+												autocomplete="off"
+												on:focus={openLocationDropdown}
+												on:click={openLocationDropdown}
+												on:input={filterLocations}
+												on:blur={() => setTimeout(() => (showDropdown = false), 150)}
+												required={!useCustomLocation}
+												disabled={useCustomLocation}
+											/>
+											{#if showDropdown && !useCustomLocation}
+												<ul class="autocomplete-dropdown" role="listbox">
+													{#if filteredLocations.length === 0}
+														<li class="autocomplete-empty">No locations found</li>
+													{:else}
+														{#each filteredLocations as location}
+															<li
+																role="option"
+																on:mousedown|preventDefault={() => selectLocation(location)}
+															>
+																📍 {location.name}
+															</li>
+														{/each}
+													{/if}
+												</ul>
+											{/if}
+										</div>
+										<div style="margin-top: 10px;">
+											<label
+												style="display: flex; align-items: center; gap: 8px; font-weight: normal; cursor: pointer; font-size: 13px; color: #4a5568;"
+											>
+												<input
+													type="checkbox"
+													bind:checked={useCustomLocation}
+													on:change={() => {
+														formData.locationName = '';
+														formData.coordinates = [];
+														locationSearchQuery = '';
+													}}
+												/>
+												Use Custom Coordinates
+											</label>
+										</div>
+										{#if useCustomLocation}
+											<div class="custom-location-inputs" style="margin-top: 10px;">
+												<div class="form-group">
+													<label for="customLocationName">Custom Location Name *</label>
+													<input
+														id="customLocationName"
+														type="text"
+														bind:value={formData.locationName}
+														placeholder="e.g., Special Event Hall"
+														required={useCustomLocation}
+													/>
+												</div>
+												<div class="form-group" style="margin-top: 10px;">
+													<label for="customCoordinates"
+														>Coordinates (longitude, latitude) *</label
 													>
-														🗑️
-													</button>
-												{/if}
+													<input
+														id="customCoordinates"
+														type="text"
+														value={coordsToString(formData.coordinates)}
+														on:input={(e) => (formData.coordinates = e.target.value)}
+														placeholder="e.g., 77.43716, 12.86190"
+														required={useCustomLocation}
+													/>
+												</div>
 											</div>
 										{/if}
-									</div>
-
-									{#if event.description}
-										<p class="event-description">{event.description}</p>
-									{/if}
-
-									<div class="event-meta">
-										{#if event.date}
-											<div class="meta-item">📅 {event.date}</div>
-										{/if}
-										{#if event.time}
-											<div class="meta-item">🕐 {event.time}</div>
-										{/if}
-										{#if event.location?.name || event.venue}
-											<div class="meta-item">📍 {event.location?.name || event.venue}</div>
-										{/if}
-										{#if event.pocName || event.pocPhone}
-											<div class="meta-item">
-												📞 {event.pocName || 'POC'}{event.pocPhone ? ` · ${event.pocPhone}` : ''}
+										{#if formData.locationName && !useCustomLocation}
+											<div
+												class="selected-location"
+												style="margin-top: 10px; color: #38a169; font-weight: 600;"
+											>
+												✅ Selected: <strong>{formData.locationName}</strong>
 											</div>
 										{/if}
 									</div>
 								</div>
-							{/each}
+
+								<div class="form-row">
+									<div class="form-group full-width">
+										<label for="poster">Poster Image URL (optional)</label>
+										<input
+											id="poster"
+											type="text"
+											bind:value={formData.poster}
+											placeholder="https://example.com/poster.jpg"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group">
+										<label for="facultyPocName">Faculty POC Name</label>
+										<input
+											id="facultyPocName"
+											type="text"
+											bind:value={formData.facultyPocName}
+											placeholder="Faculty contact name"
+										/>
+									</div>
+									<div class="form-group">
+										<label for="facultyPocPhone">Faculty POC Phone</label>
+										<input
+											id="facultyPocPhone"
+											type="tel"
+											bind:value={formData.facultyPocPhone}
+											placeholder="+91 98765 43210"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group full-width">
+										<label for="facultyPocEmail">Faculty POC Email</label>
+										<input
+											id="facultyPocEmail"
+											type="email"
+											bind:value={formData.facultyPocEmail}
+											placeholder="faculty@christuniversity.in"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group">
+										<label for="studentPocName1">Student POC 1 Name</label>
+										<input
+											id="studentPocName1"
+											type="text"
+											bind:value={formData.studentPocName1}
+											placeholder="Student contact name"
+										/>
+									</div>
+									<div class="form-group">
+										<label for="studentPocPhone1">Student POC 1 Phone</label>
+										<input
+											id="studentPocPhone1"
+											type="tel"
+											bind:value={formData.studentPocPhone1}
+											placeholder="+91 98765 43210"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group full-width">
+										<label for="studentPocEmail1">Student POC 1 Email</label>
+										<input
+											id="studentPocEmail1"
+											type="email"
+											bind:value={formData.studentPocEmail1}
+											placeholder="student1@email.com"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group">
+										<label for="studentPocName2">Student POC 2 Name</label>
+										<input
+											id="studentPocName2"
+											type="text"
+											bind:value={formData.studentPocName2}
+											placeholder="Student contact name"
+										/>
+									</div>
+									<div class="form-group">
+										<label for="studentPocPhone2">Student POC 2 Phone</label>
+										<input
+											id="studentPocPhone2"
+											type="tel"
+											bind:value={formData.studentPocPhone2}
+											placeholder="+91 98765 43210"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group full-width">
+										<label for="studentPocEmail2">Student POC 2 Email</label>
+										<input
+											id="studentPocEmail2"
+											type="email"
+											bind:value={formData.studentPocEmail2}
+											placeholder="student2@email.com"
+										/>
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group checkbox-group full-width">
+										<label for="eventHidden">
+											<input id="eventHidden" type="checkbox" bind:checked={formData.hidden} />
+											Stop showing this event on the public map
+										</label>
+									</div>
+								</div>
+
+								{#if canCreateEvents}
+									<div class="form-row">
+										<div class="form-group checkbox-group full-width">
+											<label for="notifyContacts">
+												<input
+													id="notifyContacts"
+													type="checkbox"
+													bind:checked={formData.notifyContacts}
+												/>
+												Email faculty / POC access
+											</label>
+										</div>
+									</div>
+								{/if}
+
+								<div class="form-actions sticky-actions">
+									<button type="button" on:click={resetForm} class="btn btn-secondary"
+										>Cancel</button
+									>
+									<button type="submit" class="btn btn-primary">
+										{editingEvent ? 'Update Event' : 'Create Event'}
+									</button>
+								</div>
+							</form>
 						</div>
-					{/if}
-				</div>
+					</div>
+				{/if}
 			</div>
 		{:else if activeTab === 'routes' && canSeeRoutesTab}
 			<div class="tab-pane">
 				<div class="controls">
-					{#if canManageRoutes}
+					{#if canProposeRoutes}
 						<button on:click={showAddBlock} class="btn btn-primary"
-							>+ Block Road / Entrance / Building</button
+							>+ {canManageRoutes ? 'Block' : 'Request block'} Road / Entrance / Building</button
 						>
 					{/if}
 				</div>
 
 				<p class="routes-hint">
-					Blocked roads are removed from outdoor walking routes. Blocked entrances force the other
-					door (e.g. Block 4 main-road vs Block-3-side). Blocked buildings disable navigation to
-					that block and its rooms. Changes apply to the map within ~30 seconds.
+					{#if isEventContact}
+						Your route block requests stay pending until a Super Admin approves them. Approved blocks
+						apply on the map within ~30 seconds.
+					{:else}
+						Blocked roads are removed from outdoor walking routes. Blocked entrances force the other
+						door. Blocked buildings disable navigation to that block and its rooms. Event-contact
+						requests need Super Admin approval before they apply.
+					{/if}
 				</p>
 
 				{#if showBlockForm}
@@ -1115,24 +1611,49 @@
 												<h3>
 													{block.type === 'road' ? '🛣' : block.type === 'place' ? '🏢' : '🚪'}
 													{block.label || block.targetId}
+													{#if block.status === 'pending'}
+														<span class="status-pill">Pending approval</span>
+													{:else if block.status === 'rejected'}
+														<span class="status-pill">Rejected</span>
+													{/if}
 												</h3>
 												<div class="event-actions">
-													<button
-														type="button"
-														class="icon-btn"
-														title={block.active === false ? 'Enable' : 'Disable'}
-														on:click|stopPropagation={() => toggleBlockActive(block)}
-													>
-														{block.active === false ? '▶️' : '⏸'}
-													</button>
-													<button
-														type="button"
-														class="icon-btn"
-														title="Delete"
-														on:click|stopPropagation={() => deleteBlock(block.id)}
-													>
-														🗑️
-													</button>
+													{#if canApproveRoutes && block.status === 'pending'}
+														<button
+															type="button"
+															class="icon-btn"
+															title="Approve"
+															on:click|stopPropagation={() => approveBlock(block, 'approved')}
+														>
+															✅
+														</button>
+														<button
+															type="button"
+															class="icon-btn"
+															title="Reject"
+															on:click|stopPropagation={() => approveBlock(block, 'rejected')}
+														>
+															❌
+														</button>
+													{/if}
+													{#if canManageRoutes}
+														<button
+															type="button"
+															class="icon-btn"
+															title={block.active === false ? 'Enable' : 'Disable'}
+															on:click|stopPropagation={() => toggleBlockActive(block)}
+														>
+															{block.active === false ? '▶️' : '⏸'}
+														</button>
+														<button
+															type="button"
+															class="icon-btn"
+															title="Delete"
+															on:click|stopPropagation={() => deleteBlock(block.id)}
+														>
+															🗑️
+														</button>
+													{/if}
 												</div>
 											</div>
 											{#if cardPreview}
@@ -1143,10 +1664,22 @@
 											{/if}
 											<div class="event-meta">
 												<div class="meta-item">
-													<span class="status-pill" class:on={block.active !== false}>
-														{block.active === false ? 'Disabled' : 'Active'}
+													<span
+														class="status-pill"
+														class:on={block.active !== false && block.status !== 'pending'}
+													>
+														{#if block.status === 'pending'}
+															Awaiting Super Admin
+														{:else if block.active === false}
+															Disabled
+														{:else}
+															Active
+														{/if}
 													</span>
 												</div>
+												{#if block.proposedBy}
+													<div class="meta-item">👤 {block.proposedBy}</div>
+												{/if}
 												{#if block.reason}
 													<div class="meta-item">📝 {block.reason}</div>
 												{/if}
@@ -1170,7 +1703,112 @@
 					</div>
 				{/if}
 			</div>
-		{:else if activeTab === 'users' && currentUser.role === 'admin'}
+		{:else if activeTab === 'analytics' && canViewAnalytics}
+			<div class="tab-pane">
+				<div class="controls">
+					<button
+						type="button"
+						class="btn btn-secondary"
+						on:click={loadAnalytics}
+						disabled={loadingAnalytics}
+					>
+						{loadingAnalytics ? 'Refreshing…' : 'Refresh'}
+					</button>
+				</div>
+
+				{#if loadingAnalytics && !analyticsSummary}
+					<div class="loading">Loading analytics...</div>
+				{:else if analyticsError}
+					<div class="empty-state">{analyticsError}</div>
+				{:else if analyticsSummary}
+					{#if analyticsWarning}
+						<div class="analytics-warning">{analyticsWarning}</div>
+					{/if}
+					{@const peakMax = Math.max(
+						0,
+						...(analyticsSummary.peakHours || []).map((p) => p.count || 0)
+					)}
+					<div class="analytics-grid">
+						<div class="analytics-card">
+							<span class="analytics-label">Total devices</span>
+							<strong class="analytics-value">{analyticsSummary.totalDevices}</strong>
+						</div>
+						<div class="analytics-card">
+							<span class="analytics-label">DAU</span>
+							<strong class="analytics-value">{analyticsSummary.dau}</strong>
+							<span class="analytics-hint">Unique devices today (IST)</span>
+						</div>
+						<div class="analytics-card">
+							<span class="analytics-label">MAU</span>
+							<strong class="analytics-value">{analyticsSummary.mau}</strong>
+							<span class="analytics-hint">Last 30 days</span>
+						</div>
+						<div class="analytics-card">
+							<span class="analytics-label">Avg session</span>
+							<strong class="analytics-value">{analyticsSummary.avgSessionMinutes} min</strong>
+							<span class="analytics-hint">Last 14 days</span>
+						</div>
+						<div class="analytics-card">
+							<span class="analytics-label">Avg daily use / device</span>
+							<strong class="analytics-value"
+								>{analyticsSummary.avgDailyMinutesPerDevice} min</strong
+							>
+							<span class="analytics-hint">Last 14 days</span>
+						</div>
+					</div>
+
+					<div class="analytics-panels">
+						<section class="analytics-panel">
+							<h2>Peak traffic hours (IST)</h2>
+							<p class="analytics-panel-sub">Heartbeat activity over the last 14 days</p>
+							<div class="peak-list">
+								{#each (analyticsSummary.peakHours || []).slice(0, 8) as peak}
+									<div class="peak-row">
+										<span class="peak-hour">{formatHourLabel(peak.hour)}</span>
+										<div class="peak-bar-track">
+											<div
+												class="peak-bar-fill"
+												style="width: {peakBarWidth(peak.count, peakMax)}%"
+											></div>
+										</div>
+										<span class="peak-count">{peak.count}</span>
+									</div>
+								{/each}
+								{#if !(analyticsSummary.peakHours || []).some((p) => p.count > 0)}
+									<p class="empty-inline">No traffic data yet — open the map on a phone to seed.</p>
+								{/if}
+							</div>
+						</section>
+
+						<section class="analytics-panel">
+							<h2>Recent feedback</h2>
+							<p class="analytics-panel-sub">Random in-app prompts from map visitors</p>
+							{#if (analyticsSummary.recentFeedback || []).length === 0}
+								<p class="empty-inline">No feedback submitted yet.</p>
+							{:else}
+								<ul class="feedback-list">
+									{#each analyticsSummary.recentFeedback as fb}
+										<li class="feedback-item">
+											<div class="feedback-top">
+												<span class="feedback-stars"
+													>{'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}</span
+												>
+												<span class="feedback-time">{relativeTime(fb.createdAt)}</span>
+											</div>
+											{#if fb.comment}
+												<p class="feedback-comment">{fb.comment}</p>
+											{:else}
+												<p class="feedback-comment muted">No comment</p>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						</section>
+					</div>
+				{/if}
+			</div>
+		{:else if activeTab === 'users' && canManageUsers}
 			<div class="tab-pane">
 				<div class="controls">
 					<button on:click={showAddUser} class="btn btn-primary">+ Add Account</button>
@@ -1362,6 +2000,97 @@
 					{/if}
 				</div>
 			</div>
+		{:else if activeTab === 'email' && canManageSmtp}
+			<div class="tab-pane">
+				<div class="form-card">
+					<h2>SMTP / Email settings</h2>
+					<p class="routes-hint">
+						Used when “Email faculty / POC access” is checked on an event. Default greeting starts
+						with “Greetings from CAPS Kengeri”.
+					</p>
+					{#if loadingSmtp}
+						<div class="loading">Loading…</div>
+					{:else}
+						<form
+							on:submit|preventDefault={saveSmtpSettings}
+							class="smtp-form"
+						>
+							<div class="form-group checkbox-group">
+								<label>
+									<input type="checkbox" bind:checked={smtpForm.enabled} />
+									Enable SMTP sending
+								</label>
+							</div>
+							<div class="form-row">
+								<div class="form-group">
+									<label for="smtpHost">SMTP host</label>
+									<input id="smtpHost" type="text" bind:value={smtpForm.host} placeholder="smtp.gmail.com" />
+								</div>
+								<div class="form-group">
+									<label for="smtpPort">Port</label>
+									<input id="smtpPort" type="number" bind:value={smtpForm.port} />
+								</div>
+							</div>
+							<div class="form-group checkbox-group">
+								<label>
+									<input type="checkbox" bind:checked={smtpForm.secure} />
+									Use TLS/SSL (usually port 465)
+								</label>
+							</div>
+							<div class="form-row">
+								<div class="form-group">
+									<label for="smtpUser">SMTP username</label>
+									<input id="smtpUser" type="text" bind:value={smtpForm.user} autocomplete="off" />
+								</div>
+								<div class="form-group">
+									<label for="smtpPass">SMTP password</label>
+									<input
+										id="smtpPass"
+										type="password"
+										bind:value={smtpForm.pass}
+										placeholder={smtpForm.hasPassword ? 'Leave as •••• to keep current' : 'App password'}
+										autocomplete="new-password"
+									/>
+								</div>
+							</div>
+							<div class="form-row">
+								<div class="form-group">
+									<label for="fromEmail">From email</label>
+									<input id="fromEmail" type="email" bind:value={smtpForm.fromEmail} />
+								</div>
+								<div class="form-group">
+									<label for="fromName">From name</label>
+									<input id="fromName" type="text" bind:value={smtpForm.fromName} />
+								</div>
+							</div>
+							<div class="form-group full-width">
+								<label for="smtpGreeting">Email greeting</label>
+								<input
+									id="smtpGreeting"
+									type="text"
+									bind:value={smtpForm.greeting}
+									placeholder="Greetings from CAPS Kengeri"
+								/>
+							</div>
+							<div class="form-actions">
+								<button type="submit" class="btn btn-primary">Save SMTP</button>
+							</div>
+						</form>
+						<div class="form-row" style="margin-top: 16px;">
+							<div class="form-group">
+								<label for="smtpTestTo">Send test email to</label>
+								<input id="smtpTestTo" type="email" bind:value={smtpTestTo} placeholder="you@email.com" />
+							</div>
+							<div class="form-group" style="display:flex;align-items:flex-end;">
+								<button type="button" class="btn btn-secondary" on:click={sendSmtpTest}>Send test</button>
+							</div>
+						</div>
+						{#if smtpMessage}
+							<p class="routes-hint">{smtpMessage}</p>
+						{/if}
+					{/if}
+				</div>
+			</div>
 		{/if}
 	</main>
 </div>
@@ -1444,6 +2173,161 @@
 
 	.controls {
 		margin-bottom: 24px;
+	}
+
+	.controls-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.event-filters-bar {
+		justify-content: flex-start;
+		align-items: stretch;
+	}
+
+	.event-filter-select {
+		min-width: 140px;
+		padding: 8px 12px;
+		border: 1px solid #cbd5e0;
+		border-radius: 8px;
+		background: white;
+		font-size: 14px;
+		color: #2d3748;
+	}
+
+	.event-filter-clear {
+		white-space: nowrap;
+	}
+
+	.event-search-wrap {
+		position: relative;
+		flex: 1;
+		min-width: 200px;
+		max-width: 420px;
+	}
+
+	.event-search-input {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 10px 36px 10px 14px;
+		border: 1px solid #e2e8f0;
+		border-radius: 10px;
+		font-size: 14px;
+		background: white;
+	}
+
+	.event-search-input:focus {
+		outline: none;
+		border-color: #667eea;
+		box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
+	}
+
+	.event-search-clear {
+		position: absolute;
+		right: 8px;
+		top: 50%;
+		transform: translateY(-50%);
+		width: 24px;
+		height: 24px;
+		border: none;
+		border-radius: 50%;
+		background: #edf2f7;
+		color: #718096;
+		cursor: pointer;
+		font-size: 16px;
+		line-height: 1;
+	}
+
+	.event-form-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 3000;
+		background: rgba(15, 23, 42, 0.45);
+		display: flex;
+		align-items: flex-start;
+		justify-content: center;
+		padding: 24px 16px;
+		overflow-y: auto;
+		box-sizing: border-box;
+	}
+
+	.event-form-modal {
+		width: min(640px, 100%);
+		max-height: calc(100vh - 48px);
+		background: white;
+		border-radius: 16px;
+		box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		margin: auto;
+	}
+
+	.event-form-modal.location-dropdown-open {
+		overflow: visible;
+	}
+
+	.event-form-scroll {
+		padding: 16px 18px 18px;
+		overflow-y: auto;
+		overflow-x: hidden;
+		flex: 1;
+		min-height: 0;
+	}
+
+	.event-form-scroll.location-dropdown-open {
+		overflow: visible;
+	}
+
+	.event-form-modal-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 16px 18px;
+		border-bottom: 1px solid #e2e8f0;
+		flex-shrink: 0;
+	}
+
+	.event-form-modal-header h2 {
+		margin: 0;
+		font-size: 18px;
+		color: #1a202c;
+	}
+
+	.modal-close {
+		width: 36px;
+		height: 36px;
+		border: none;
+		border-radius: 50%;
+		background: #edf2f7;
+		color: #4a5568;
+		font-size: 22px;
+		line-height: 1;
+		cursor: pointer;
+	}
+
+	.sticky-actions {
+		position: sticky;
+		bottom: 0;
+		background: white;
+		padding-top: 12px;
+		margin-top: 8px;
+		border-top: 1px solid #edf2f7;
+	}
+
+	.analytics-warning {
+		margin-bottom: 12px;
+		padding: 10px 12px;
+		border-radius: 10px;
+		background: #fffbeb;
+		border: 1px solid #fde68a;
+		color: #92400e;
+		font-size: 13px;
+		font-weight: 600;
 	}
 
 	.btn {
@@ -1786,6 +2670,11 @@
 		margin-top: 20px;
 	}
 
+	.event-card.event-hidden {
+		opacity: 0.72;
+		border-style: dashed;
+	}
+
 	.event-card {
 		background: white;
 		border-radius: 12px;
@@ -1913,6 +2802,164 @@
 		color: #2b6cb0;
 	}
 
+	.analytics-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+		gap: 12px;
+		margin-bottom: 20px;
+	}
+
+	.analytics-card {
+		background: white;
+		border: 1px solid #e2e8f0;
+		border-radius: 14px;
+		padding: 16px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+	}
+
+	.analytics-label {
+		font-size: 12px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: #64748b;
+	}
+
+	.analytics-value {
+		font-size: 28px;
+		font-weight: 800;
+		color: #0f172a;
+		line-height: 1.1;
+	}
+
+	.analytics-hint {
+		font-size: 11px;
+		color: #94a3b8;
+	}
+
+	.analytics-panels {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+		gap: 16px;
+	}
+
+	.analytics-panel {
+		background: white;
+		border: 1px solid #e2e8f0;
+		border-radius: 14px;
+		padding: 16px;
+	}
+
+	.analytics-panel h2 {
+		margin: 0 0 4px;
+		font-size: 16px;
+		color: #0f172a;
+	}
+
+	.analytics-panel-sub {
+		margin: 0 0 14px;
+		font-size: 12px;
+		color: #64748b;
+	}
+
+	.peak-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.peak-row {
+		display: grid;
+		grid-template-columns: 72px 1fr 40px;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.peak-hour {
+		font-size: 12px;
+		font-weight: 700;
+		color: #475569;
+	}
+
+	.peak-bar-track {
+		height: 10px;
+		background: #f1f5f9;
+		border-radius: 999px;
+		overflow: hidden;
+	}
+
+	.peak-bar-fill {
+		height: 100%;
+		background: linear-gradient(90deg, #6366f1, #0ea5e9);
+		border-radius: 999px;
+	}
+
+	.peak-count {
+		font-size: 12px;
+		font-weight: 700;
+		color: #334155;
+		text-align: right;
+	}
+
+	.feedback-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		max-height: 420px;
+		overflow-y: auto;
+	}
+
+	.feedback-item {
+		border: 1px solid #e2e8f0;
+		border-radius: 12px;
+		padding: 10px 12px;
+		background: #f8fafc;
+	}
+
+	.feedback-top {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 4px;
+	}
+
+	.feedback-stars {
+		color: #f59e0b;
+		font-size: 13px;
+		letter-spacing: 1px;
+	}
+
+	.feedback-time {
+		font-size: 11px;
+		color: #94a3b8;
+		font-weight: 600;
+	}
+
+	.feedback-comment {
+		margin: 0;
+		font-size: 13px;
+		color: #1e293b;
+		line-height: 1.4;
+	}
+
+	.feedback-comment.muted {
+		color: #94a3b8;
+		font-style: italic;
+	}
+
+	.empty-inline {
+		margin: 0;
+		font-size: 13px;
+		color: #64748b;
+	}
+
 	.status-badge {
 		font-size: 12px;
 		font-weight: 600;
@@ -1938,29 +2985,34 @@
 	.autocomplete-container {
 		position: relative;
 		width: 100%;
+		z-index: 1;
+	}
+
+	.autocomplete-container.open {
+		z-index: 60;
 	}
 
 	.autocomplete-dropdown {
 		position: absolute;
-		top: 100%;
+		top: calc(100% + 4px);
 		left: 0;
 		right: 0;
 		background: white;
 		border: 1px solid #cbd5e0;
-		border-radius: 4px;
-		max-height: 200px;
+		border-radius: 10px;
+		max-height: 240px;
 		overflow-y: auto;
-		z-index: 1000;
-		padding: 0;
-		margin: 4px 0 0 0;
+		z-index: 100;
+		padding: 4px 0;
+		margin: 0;
 		list-style: none;
 		box-shadow:
-			0 4px 6px -1px rgba(0, 0, 0, 0.1),
-			0 2px 4px -1px rgba(0, 0, 0, 0.06);
+			0 10px 28px rgba(15, 23, 42, 0.16),
+			0 2px 6px rgba(15, 23, 42, 0.08);
 	}
 
 	.autocomplete-dropdown li {
-		padding: 8px 12px;
+		padding: 10px 14px;
 		cursor: pointer;
 		font-size: 14px;
 		color: #2d3748;
@@ -1971,6 +3023,17 @@
 	.autocomplete-dropdown li:hover {
 		background-color: #ebf8ff;
 		color: #2b6cb0;
+	}
+
+	.autocomplete-empty {
+		cursor: default !important;
+		color: #718096 !important;
+		font-style: italic;
+	}
+
+	.autocomplete-empty:hover {
+		background: transparent !important;
+		color: #718096 !important;
 	}
 
 	.users-mobile-cards {
