@@ -1,5 +1,6 @@
 <script>
 	import { createEventDispatcher } from 'svelte';
+	import { eventMatchesQuery } from '$lib/event-utils.js';
 	const dispatch = createEventDispatcher();
 
 	let searchQuery = '';
@@ -30,16 +31,29 @@
 	$: isSearchInvisible = isNavigating || (isMobile && !sidebarMinimized);
 
 	function getCategory(item) {
+		if (item.type === 'event') return 'event';
 		if (item.type === 'subvenue') return 'venue';
-		
+
 		const name = item.name.toLowerCase();
-		if (name.includes('ground') || name.includes('court') || name.includes('track') || name.includes('field') || name.includes('sports')) {
+		if (
+			name.includes('ground') ||
+			name.includes('court') ||
+			name.includes('track') ||
+			name.includes('field') ||
+			name.includes('sports')
+		) {
 			return 'sports';
 		}
 		if (name.includes('pond') || name.includes('lake') || name.includes('fountain')) {
 			return 'water';
 		}
-		if (name.includes('canteen') || name.includes('nandhi') || name.includes('cafe') || name.includes('cafeteria') || name.includes('bakery')) {
+		if (
+			name.includes('canteen') ||
+			name.includes('nandhi') ||
+			name.includes('cafe') ||
+			name.includes('cafeteria') ||
+			name.includes('bakery')
+		) {
 			return 'food';
 		}
 		if (name.includes('gate')) {
@@ -55,6 +69,9 @@
 			const query = searchQuery.toLowerCase().trim();
 			filteredItems = searchableItems
 				.filter((item) => {
+					if (item.type === 'event') {
+						return eventMatchesQuery(item.event, searchQuery);
+					}
 					const nameMatch = item.name.toLowerCase().includes(query);
 					const parentMatch = item.parentBlock && item.parentBlock.toLowerCase().includes(query);
 					return nameMatch || parentMatch;
@@ -101,6 +118,7 @@
 	}
 
 	function getIcon(item) {
+		if (item.type === 'event') return '📅';
 		if (item.type === 'building') {
 			if (item.name.toLowerCase().includes('pond')) return '⛲';
 			if (item.name.toLowerCase().includes('ground') || item.name.toLowerCase().includes('court'))
@@ -138,7 +156,7 @@
 			bind:this={inputElement}
 			type="text"
 			bind:value={searchQuery}
-			placeholder="Search places, subvenues..."
+			placeholder="Search places, events…"
 			on:focus={() => {
 				isFocused = true;
 				onCollapseSidebar();
@@ -165,6 +183,8 @@
 						<span class="search-item-name">{item.name}</span>
 						{#if item.type === 'subvenue'}
 							<span class="search-item-parent">in {item.parentBlock}</span>
+						{:else if item.type === 'event' && item.parentBlock}
+							<span class="search-item-parent">at {item.parentBlock}</span>
 						{/if}
 					</div>
 					<span class="search-item-badge badge-{getCategory(item)}">
@@ -431,6 +451,11 @@
 	.search-item-badge.badge-block {
 		background: rgba(99, 102, 241, 0.1);
 		color: #6366f1;
+	}
+
+	.search-item-badge.badge-event {
+		background: rgba(244, 63, 94, 0.12);
+		color: #e11d48;
 	}
 
 	.search-dropdown::-webkit-scrollbar {

@@ -10,6 +10,14 @@
 		resolveFeatureDestination,
 		resolveVenueEntrance
 	} from '$lib/main-entrances.js';
+	import {
+		getEventCoords,
+		getEventVenueName,
+		isPastEvent,
+		eventMatchesQuery
+	} from '$lib/event-utils.js';
+	import FeedbackPrompt from '$lib/components/FeedbackPrompt.svelte';
+	import { startAnalyticsTracking } from '$lib/analytics-client.js';
 
 	let mapComponent;
 
@@ -25,11 +33,12 @@
 	let isManualLocation = false;
 	let currentDestinationName = '';
 	let arrivalInfo = null;
-	let sidebarMinimized = false;
+	let sidebarMinimized = true; // start collapsed so map is visible (esp. on phone)
 	let sidebarHovered = false;
 	let showNavOverlay = false;
 	// Increment to tell the SearchBar to force-close its dropdown
 	let searchCloseTrigger = 0;
+	let showFeedbackPrompt = false;
 
 	// Live walk telemetry (bound from Map.svelte, rendered by the trip sheet)
 	let distanceRemaining = null;
@@ -224,11 +233,12 @@
 
 	function handleNavigationStart(event) {
 		isNavigating = true;
-		closeSubVenuePopup(); // close the sub-venue popup when walking starts
+		closeSubVenuePopup();
+		sidebarMinimized = true; // clear Campus Hub so the map / trip sheet stays usable
 		if (event.detail && event.detail.name) {
 			currentDestinationName = event.detail.name;
 		}
-		updateUrlParams({ destination: currentDestinationName });
+		updateUrlParams({ destination: currentDestinationName, explore: '' });
 	}
 
 	function handleNavigationEnd() {
@@ -284,15 +294,31 @@
 		if (destName) {
 			const item = searchableItems.find((i) => i.name.toLowerCase() === destName.toLowerCase());
 			if (item && item.coordinates) {
+				closeSubVenuePopup();
+				sidebarMinimized = true;
 				handleNavigation(item.coordinates, item.name);
 			}
 		}
 	}
 
 	onMount(async () => {
+		// Desktop can show Campus Hub open; phones keep the map clear on load
+		if (typeof window !== 'undefined' && window.innerWidth > 768) {
+			sidebarMinimized = false;
+		}
+
+		const stopAnalytics = startAnalyticsTracking({
+			onMaybeAskFeedback: () => {
+				showFeedbackPrompt = true;
+			}
+		});
+
 		try {
-			const res = await fetch('/map_main.geojson');
-			const data = await res.json();
+			const [geoRes, eventsRes] = await Promise.all([
+				fetch('/map_main.geojson'),
+				fetch('/api/events').catch(() => null)
+			]);
+			const data = await geoRes.json();
 
 			// Extract places from geojson
 			const geojsonItems = data.features
@@ -342,7 +368,30 @@
 				});
 			});
 
-			searchableItems = [...geojsonItems, ...subVenueItems];
+			let eventItems = [];
+			if (eventsRes && eventsRes.ok) {
+				try {
+					const eventsList = await eventsRes.json();
+					eventItems = (Array.isArray(eventsList) ? eventsList : [])
+						.filter((event) => !isPastEvent(event))
+						.map((event) => {
+							const coordinates = getEventCoords(event);
+							if (!coordinates) return null;
+							return {
+								name: event.title || 'Event',
+								type: 'event',
+								parentBlock: getEventVenueName(event),
+								coordinates,
+								event
+							};
+						})
+						.filter(Boolean);
+				} catch (err) {
+					console.warn('Could not parse events for search:', err);
+				}
+			}
+
+			searchableItems = [...geojsonItems, ...subVenueItems, ...eventItems];
 			setTimeout(parseUrlParams, 300);
 			if (typeof window !== 'undefined') {
 				const versionSeen = localStorage.getItem('cn_version_seen');
@@ -355,17 +404,23 @@
 		} catch (err) {
 			console.error('Error loading geojson for search:', err);
 		}
+
+		return stopAnalytics;
 	});
 
 	function handleSearchSubmit(event) {
 		const query = String(event.detail || '').trim();
 		if (!query || !searchableItems.length) return;
 		const q = query.toLowerCase();
-		const match = searchableItems.find(
-			(item) =>
+		const match = searchableItems.find((item) => {
+			if (item.type === 'event') {
+				return eventMatchesQuery(item.event, query);
+			}
+			return (
 				item.name.toLowerCase().includes(q) ||
 				(item.parentBlock && item.parentBlock.toLowerCase().includes(q))
-		);
+			);
+		});
 		if (match) handleSelectItem({ detail: match });
 	}
 
@@ -374,6 +429,23 @@
 		if (!item || !item.coordinates) return;
 
 		console.log('Selected item from search:', item);
+
+		if (item.type === 'event') {
+			const venueName = item.parentBlock || getEventVenueName(item.event) || item.name;
+			if (mapComponent && mapComponent.focusOnLocation) {
+				mapComponent.focusOnLocation(item.coordinates, venueName);
+			} else if (mapComponent && mapComponent.navigateTo) {
+				mapComponent.navigateTo(item.coordinates, venueName);
+			}
+			const isAllowed = allowedBlocks.some((b) => b.toLowerCase() === venueName.toLowerCase());
+			if (isAllowed) {
+				openSubVenuePopup(venueName, getSubVenues(venueName));
+			} else {
+				showSubVenuePopup = false;
+				highlightedVenue = '';
+			}
+			return;
+		}
 
 		// Focus the map on coordinates
 		if (mapComponent && mapComponent.focusOnLocation) {
@@ -548,6 +620,8 @@
 			}
 		}}
 	/>
+
+	<FeedbackPrompt open={showFeedbackPrompt} on:close={() => (showFeedbackPrompt = false)} />
 
 	<!-- Floating What's New Button -->
 	<!-- <button class="whats-new-trigger" on:click={openWhatsNew} title="What's New in this version">

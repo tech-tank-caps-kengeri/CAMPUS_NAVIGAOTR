@@ -492,9 +492,7 @@
 		if (destinationMarker) destinationMarker.remove();
 		destinationMarker = new maplibregl.Marker({ color: '#22c55e' })
 			.setLngLat(effectiveCoords)
-			.setPopup(new maplibregl.Popup().setHTML(`<b>${locationName}</b>`))
 			.addTo(map);
-		destinationMarker.togglePopup();
 
 		if (userMarker) {
 			currentDestination = effectiveCoords;
@@ -1668,33 +1666,37 @@
 				const el = document.createElement('div');
 				el.className = 'event-banner-marker';
 
-				let title = '';
+				const count = groupEvents.length;
+				const first = groupEvents[0];
 				let domainIcon = '📌';
+				const domain = first?.domain || '';
+				if (domain === 'Cultural') domainIcon = '🎭';
+				else if (domain === 'Technical') domainIcon = '💻';
+				else if (domain === 'Academic') domainIcon = '📚';
+				else if (domain === 'Sports') domainIcon = '🏆';
+				else if (count > 1) domainIcon = '📅';
 
-				if (groupEvents.length === 1) {
-					const event = groupEvents[0];
-					title = event.title || 'Event';
-					const domain = event.domain || '';
-					if (domain === 'Cultural') domainIcon = '🎭';
-					else if (domain === 'Technical') domainIcon = '💻';
-					else if (domain === 'Academic') domainIcon = '📚';
-					else if (domain === 'Sports') domainIcon = '🏆';
-				} else {
-					domainIcon = '✨';
-					const firstEvent = groupEvents[0];
-					const count = groupEvents.length - 1;
-					title = `${firstEvent.title} + ${count} more`;
-				}
+				let title = first?.title || 'Event';
+				if (title.length > 22) title = `${title.slice(0, 20)}…`;
+				const countHtml =
+					count > 1 ? `<span class="event-banner-count">${count}</span>` : '';
+
+				const safeTitle = String(title)
+					.replace(/&/g, '&amp;')
+					.replace(/</g, '&lt;')
+					.replace(/"/g, '&quot;');
 
 				el.innerHTML = `
-					<div class="event-banner">
+					<div class="event-banner${count > 1 ? ' event-banner-multi' : ''}">
 						<span class="event-banner-dot"></span>
 						<span class="event-banner-icon">${domainIcon}</span>
-						<span class="event-banner-title">${title}</span>
+						<span class="event-banner-title">${safeTitle}</span>
+						${countHtml}
 					</div>
 				`;
 
-				el.addEventListener('click', () => {
+				el.addEventListener('click', (e) => {
+					e.stopPropagation();
 					dispatch('selectBuilding', { name: locationName });
 				});
 
@@ -2538,7 +2540,7 @@
 		gap: 6px;
 		background: linear-gradient(135deg, #7c3aed, #6366f1);
 		color: white;
-		padding: 6px 12px 6px 8px;
+		padding: 6px 10px 6px 8px;
 		border-radius: 20px;
 		font-size: 12px;
 		font-weight: 700;
@@ -2549,6 +2551,12 @@
 		backdrop-filter: blur(4px);
 		letter-spacing: 0.2px;
 		position: relative;
+		max-width: 160px;
+	}
+
+	:global(.event-banner-multi) {
+		max-width: 148px;
+		background: linear-gradient(135deg, #4f46e5, #0ea5e9);
 	}
 
 	:global(.event-banner-dot) {
@@ -2568,7 +2576,24 @@
 	:global(.event-banner-title) {
 		overflow: hidden;
 		text-overflow: ellipsis;
-		max-width: 120px;
+		min-width: 0;
+		flex: 1;
+	}
+
+	:global(.event-banner-count) {
+		flex-shrink: 0;
+		min-width: 22px;
+		height: 20px;
+		padding: 0 6px;
+		border-radius: 999px;
+		background: rgba(255, 255, 255, 0.95);
+		color: #4338ca;
+		font-size: 11px;
+		font-weight: 800;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		line-height: 1;
 	}
 
 	/* Poster-style banner with image */

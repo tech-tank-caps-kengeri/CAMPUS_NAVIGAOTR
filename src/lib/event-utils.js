@@ -56,44 +56,103 @@ export function getEventVenueName(event) {
 	return event?.location?.name || event?.venue || event?.title || 'Event';
 }
 
+function normalizePhoneKey(phone) {
+	return String(phone || '').replace(/[^\d+]/g, '');
+}
+
 /** @returns {{ name: string, phone: string }} */
 export function getEventPoc(event) {
-	// Priority: faculty → student1 → student2 → legacy pocName/pocPhone
-	const candidates = [
-		{ name: event?.facultyPocName, phone: event?.facultyPocPhone },
-		{ name: event?.studentPocName1, phone: event?.studentPocPhone1 },
-		{ name: event?.studentPocName2, phone: event?.studentPocPhone2 },
-		{ name: event?.pocName || event?.poc?.name, phone: event?.pocPhone || event?.poc?.phone }
-	];
-	for (const c of candidates) {
-		const phone = String(c.phone || '').trim();
-		if (phone) {
-			return { name: String(c.name || '').trim(), phone };
-		}
+	const all = getAllEventPocs(event);
+	if (all.length > 0) {
+		return { name: all[0].name, phone: all[0].phone };
 	}
 	return { name: '', phone: '' };
 }
 
-/** @returns {Array<{name: string, phone: string}>} All POC contacts that have a phone */
+/**
+ * @returns {Array<{role: string, shortRole: string, name: string, phone: string}>}
+ * Faculty → Student 1 → Student 2 → legacy POC; phones deduped.
+ */
 export function getAllEventPocs(event) {
 	const candidates = [
-		{ name: event?.facultyPocName, phone: event?.facultyPocPhone },
-		{ name: event?.studentPocName1, phone: event?.studentPocPhone1 },
-		{ name: event?.studentPocName2, phone: event?.studentPocPhone2 },
-		{ name: event?.pocName || event?.poc?.name, phone: event?.pocPhone || event?.poc?.phone }
+		{
+			role: 'Faculty',
+			shortRole: 'Faculty',
+			name: event?.facultyPocName,
+			phone: event?.facultyPocPhone
+		},
+		{
+			role: 'Student POC 1',
+			shortRole: 'POC 1',
+			name: event?.studentPocName1,
+			phone: event?.studentPocPhone1
+		},
+		{
+			role: 'Student POC 2',
+			shortRole: 'POC 2',
+			name: event?.studentPocName2,
+			phone: event?.studentPocPhone2
+		},
+		{
+			role: 'Contact',
+			shortRole: 'Contact',
+			name: event?.pocName || event?.poc?.name,
+			phone: event?.pocPhone || event?.poc?.phone
+		}
 	];
-	return candidates
-		.map((c) => ({ name: String(c.name || '').trim(), phone: String(c.phone || '').trim() }))
-		.filter((c) => c.phone.length > 0);
+
+	const seen = new Set();
+	const result = [];
+	for (const c of candidates) {
+		const phone = String(c.phone || '').trim();
+		if (!phone) continue;
+		const key = normalizePhoneKey(phone);
+		if (!key || seen.has(key)) continue;
+		seen.add(key);
+		result.push({
+			role: c.role,
+			shortRole: c.shortRole,
+			name: String(c.name || '').trim(),
+			phone
+		});
+	}
+	return result;
 }
 
 export function hasEventPoc(event) {
-	return getEventPoc(event).phone.length > 0;
+	return getAllEventPocs(event).length > 0;
 }
 
-export function getEventTelUri(event) {
-	const { phone } = getEventPoc(event);
+export function getEventTelUri(phoneOrEvent) {
+	const phone =
+		typeof phoneOrEvent === 'string'
+			? phoneOrEvent
+			: getEventPoc(phoneOrEvent).phone;
 	if (!phone) return '';
 	const normalized = phone.replace(/[^\d+]/g, '');
 	return normalized ? `tel:${normalized}` : '';
+}
+
+/** Match event against a free-text query (title, description, venue, domain, POC names). */
+export function eventMatchesQuery(event, query) {
+	const q = normalizeText(query);
+	if (!q) return true;
+
+	const haystack = [
+		event?.title,
+		event?.description,
+		event?.domain,
+		event?.venue,
+		event?.location?.name,
+		event?.facultyPocName,
+		event?.studentPocName1,
+		event?.studentPocName2,
+		event?.pocName,
+		event?.poc?.name
+	]
+		.map(normalizeText)
+		.filter(Boolean)
+		.join(' ');
+
+	return haystack.includes(q) || q.split(' ').every((token) => token && haystack.includes(token));
 }

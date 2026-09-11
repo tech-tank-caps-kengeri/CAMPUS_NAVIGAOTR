@@ -55,13 +55,23 @@ export async function getRouteBlocks() {
 	}
 }
 
+function isApprovedStatus(status) {
+	return !status || status === 'approved';
+}
+
 export async function getActiveRouteBlocks() {
 	const today = new Date().toISOString().split('T')[0];
 	const all = await getRouteBlocks();
-	return all.filter((b) => b.active !== false && (!b.until || b.until >= today));
+	return all.filter(
+		(b) =>
+			b.active !== false &&
+			isApprovedStatus(b.status) &&
+			(!b.until || b.until >= today)
+	);
 }
 
 export async function createRouteBlock(data) {
+	const needsApproval = data.status === 'pending';
 	const block = {
 		id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
 		type: data.type,
@@ -69,7 +79,11 @@ export async function createRouteBlock(data) {
 		label: data.label || data.targetId,
 		reason: data.reason || '',
 		until: data.until || null,
-		active: data.active !== false,
+		active: needsApproval ? false : data.active !== false,
+		status: data.status || 'approved',
+		proposedBy: data.proposedBy || null,
+		approvedBy: data.approvedBy || null,
+		eventId: data.eventId || null,
 		createdAt: new Date().toISOString(),
 		updatedAt: new Date().toISOString()
 	};

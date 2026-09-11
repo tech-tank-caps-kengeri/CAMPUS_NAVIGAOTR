@@ -140,7 +140,7 @@ function getDatabaseName(uri) {
 }
 
 // ─── MongoDB Pool Manager with Persistent Keep-Alive ─────────────────────────
-async function getMongoDb() {
+export async function getMongoDb() {
 	if (globalMongoDb && globalMongoClient) {
 		return globalMongoDb;
 	}
@@ -219,7 +219,7 @@ async function getEventsCollection() {
 	return db ? db.collection(COLLECTION_NAME) : null;
 }
 
-async function getAdminsCollection() {
+export async function getAdminsCollection() {
 	const db = await getMongoDb();
 	return db ? db.collection('admins') : null;
 }
@@ -569,6 +569,10 @@ async function invalidateUserCache(username) {
 	} catch {
 		/* non-fatal */
 	}
+}
+
+export async function invalidateUserCacheByUsername(username) {
+	await invalidateUserCache(username);
 }
 
 export async function getUserByUsername(username) {

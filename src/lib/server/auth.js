@@ -4,9 +4,14 @@ import { env } from '$env/dynamic/private';
 import {
 	resolveUserPermissions,
 	userCanManageRoutes,
+	userCanProposeRoutes,
+	userCanApproveRoutes,
 	userCanEditEvent,
-	userCanCreateEvents
+	userCanCreateEvents,
+	userCanViewAnalytics,
+	userCanManageSmtp
 } from './permissions.js';
+import { eventContactStillHasAccess } from './event-access.js';
 import { createLogger } from './logger.js';
 
 const log = createLogger('auth');
@@ -242,7 +247,10 @@ export async function hasRole(cookies, requiredRoles = []) {
     const user = await authenticate(cookies);
     if (!user) return false;
     if (requiredRoles.length === 0) return true;
-    return requiredRoles.includes(user.role);
+    if (requiredRoles.includes(user.role)) return true;
+    // Super admins inherit admin-gated routes
+    if (user.role === 'superadmin' && requiredRoles.includes('admin')) return true;
+    return false;
 }
 
 export async function getAuthenticatedUser(cookies) {
@@ -250,19 +258,24 @@ export async function getAuthenticatedUser(cookies) {
     if (!session) return null;
 
     const profile = await getUserByUsername(session.username);
-    if (profile) {
-        return {
-            username: profile.username,
-            role: profile.role,
-            permissions: resolveUserPermissions(profile.role, profile.permissions)
-        };
-    }
+    const user = profile
+        ? {
+                username: profile.username,
+                role: profile.role,
+                permissions: resolveUserPermissions(profile.role, profile.permissions),
+                isActive: profile.isActive !== false
+            }
+        : {
+                username: session.username,
+                role: session.role,
+                permissions: resolveUserPermissions(session.role, session.permissions),
+                isActive: true
+            };
 
-    return {
-        username: session.username,
-        role: session.role,
-        permissions: resolveUserPermissions(session.role, session.permissions)
-    };
+    if (!(await eventContactStillHasAccess(user))) {
+        return null;
+    }
+    return user;
 }
 
 export async function canManageRoutes(cookies) {
@@ -278,4 +291,24 @@ export async function canEditEvent(cookies, eventId) {
 export async function canCreateEvents(cookies) {
     const user = await getAuthenticatedUser(cookies);
     return userCanCreateEvents(user);
+}
+
+export async function canViewAnalytics(cookies) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanViewAnalytics(user);
+}
+
+export async function canProposeRoutes(cookies) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanProposeRoutes(user);
+}
+
+export async function canApproveRoutes(cookies) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanApproveRoutes(user);
+}
+
+export async function canManageSmtp(cookies) {
+    const user = await getAuthenticatedUser(cookies);
+    return userCanManageSmtp(user);
 }
