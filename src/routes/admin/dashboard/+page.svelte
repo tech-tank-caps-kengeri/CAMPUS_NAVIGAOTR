@@ -104,7 +104,9 @@
 	})();
 
 	$: eventFiltersActive =
-		eventFilterVisibility !== 'all' || eventFilterWhen !== 'all' || Boolean(eventSearchQuery.trim());
+		eventFilterVisibility !== 'all' ||
+		eventFilterWhen !== 'all' ||
+		Boolean(eventSearchQuery.trim());
 
 	function clearEventFilters() {
 		eventSearchQuery = '';
@@ -234,6 +236,7 @@
 		date: '',
 		time: '',
 		locationName: '',
+		venueinfo: '',
 		coordinates: [],
 		poster: '',
 		facultyPocName: '',
@@ -387,7 +390,12 @@
 				smtpMessage = data.error || 'Failed to save';
 				return;
 			}
-			smtpForm = { ...smtpForm, ...data, pass: data.pass || '********', hasPassword: data.hasPassword };
+			smtpForm = {
+				...smtpForm,
+				...data,
+				pass: data.pass || '********',
+				hasPassword: data.hasPassword
+			};
 			smtpMessage = 'SMTP settings saved.';
 		} catch {
 			smtpMessage = 'Failed to save SMTP settings';
@@ -621,6 +629,7 @@
 			time: event.time || '',
 			locationName: event.location?.name || event.venue || '',
 			coordinates: event.location?.coordinates || [],
+			venueinfo: event.venueinfo || '',
 			poster: event.poster || '',
 			facultyPocName: event.facultyPocName || '',
 			facultyPocPhone: event.facultyPocPhone || '',
@@ -647,6 +656,7 @@
 			time: '',
 			locationName: '',
 			coordinates: [],
+			venueinfo: '',
 			poster: '',
 			facultyPocName: '',
 			facultyPocPhone: '',
@@ -686,6 +696,7 @@
 				name: formData.locationName.trim(),
 				coordinates
 			},
+			venueinfo: formData.venueinfo || undefined,
 			poster: formData.poster || undefined,
 			facultyPocName: formData.facultyPocName || undefined,
 			facultyPocPhone: formData.facultyPocPhone || undefined,
@@ -999,8 +1010,10 @@
 						<option value="hidden">Hidden</option>
 					</select>
 					{#if eventFiltersActive}
-						<button type="button" class="btn btn-secondary event-filter-clear" on:click={clearEventFilters}
-							>Clear</button
+						<button
+							type="button"
+							class="btn btn-secondary event-filter-clear"
+							on:click={clearEventFilters}>Clear</button
 						>
 					{/if}
 					{#if canCreateEvents}
@@ -1038,11 +1051,7 @@
 											{#if canEditEventUi(event) || canCreateEvents}
 												<div class="event-actions">
 													{#if canEditEventUi(event)}
-														<button
-															on:click={() => showEdit(event)}
-															class="icon-btn"
-															title="Edit"
-														>
+														<button on:click={() => showEdit(event)} class="icon-btn" title="Edit">
 															✏️
 														</button>
 														<button
@@ -1098,11 +1107,7 @@
 				{/if}
 
 				{#if showAddForm && (canCreateEvents || editingEvent)}
-					<div
-						class="event-form-backdrop"
-						on:click|self={resetForm}
-						role="presentation"
-					>
+					<div class="event-form-backdrop" on:click|self={resetForm} role="presentation">
 						<div
 							class="event-form-modal"
 							class:location-dropdown-open={showDropdown && !useCustomLocation}
@@ -1160,7 +1165,10 @@
 								<div class="form-row">
 									<div class="form-group full-width">
 										<label for="locationSearch">Location *</label>
-										<div class="autocomplete-container" class:open={showDropdown && !useCustomLocation}>
+										<div
+											class="autocomplete-container"
+											class:open={showDropdown && !useCustomLocation}
+										>
 											<input
 												id="locationSearch"
 												type="text"
@@ -1220,9 +1228,7 @@
 													/>
 												</div>
 												<div class="form-group" style="margin-top: 10px;">
-													<label for="customCoordinates"
-														>Coordinates (longitude, latitude) *</label
-													>
+													<label for="customCoordinates">Coordinates (longitude, latitude) *</label>
 													<input
 														id="customCoordinates"
 														type="text"
@@ -1242,6 +1248,18 @@
 												✅ Selected: <strong>{formData.locationName}</strong>
 											</div>
 										{/if}
+									</div>
+								</div>
+
+								<div class="form-row">
+									<div class="form-group full-width">
+										<label for="venueinfo">Venue information</label>
+										<input
+											id="venueinfo"
+											type="text"
+											bind:value={formData.venueinfo}
+											placeholder="e.g., Auditorium, Block A"
+										/>
 									</div>
 								</div>
 
@@ -1405,8 +1423,8 @@
 
 				<p class="routes-hint">
 					{#if isEventContact}
-						Your route block requests stay pending until a Super Admin approves them. Approved blocks
-						apply on the map within ~30 seconds.
+						Your route block requests stay pending until a Super Admin approves them. Approved
+						blocks apply on the map within ~30 seconds.
 					{:else}
 						Blocked roads are removed from outdoor walking routes. Blocked entrances force the other
 						door. Blocked buildings disable navigation to that block and its rooms. Event-contact
@@ -2011,10 +2029,7 @@
 					{#if loadingSmtp}
 						<div class="loading">Loading…</div>
 					{:else}
-						<form
-							on:submit|preventDefault={saveSmtpSettings}
-							class="smtp-form"
-						>
+						<form on:submit|preventDefault={saveSmtpSettings} class="smtp-form">
 							<div class="form-group checkbox-group">
 								<label>
 									<input type="checkbox" bind:checked={smtpForm.enabled} />
@@ -2024,7 +2039,12 @@
 							<div class="form-row">
 								<div class="form-group">
 									<label for="smtpHost">SMTP host</label>
-									<input id="smtpHost" type="text" bind:value={smtpForm.host} placeholder="smtp.gmail.com" />
+									<input
+										id="smtpHost"
+										type="text"
+										bind:value={smtpForm.host}
+										placeholder="smtp.gmail.com"
+									/>
 								</div>
 								<div class="form-group">
 									<label for="smtpPort">Port</label>
@@ -2048,7 +2068,9 @@
 										id="smtpPass"
 										type="password"
 										bind:value={smtpForm.pass}
-										placeholder={smtpForm.hasPassword ? 'Leave as •••• to keep current' : 'App password'}
+										placeholder={smtpForm.hasPassword
+											? 'Leave as •••• to keep current'
+											: 'App password'}
 										autocomplete="new-password"
 									/>
 								</div>
@@ -2079,10 +2101,17 @@
 						<div class="form-row" style="margin-top: 16px;">
 							<div class="form-group">
 								<label for="smtpTestTo">Send test email to</label>
-								<input id="smtpTestTo" type="email" bind:value={smtpTestTo} placeholder="you@email.com" />
+								<input
+									id="smtpTestTo"
+									type="email"
+									bind:value={smtpTestTo}
+									placeholder="you@email.com"
+								/>
 							</div>
 							<div class="form-group" style="display:flex;align-items:flex-end;">
-								<button type="button" class="btn btn-secondary" on:click={sendSmtpTest}>Send test</button>
+								<button type="button" class="btn btn-secondary" on:click={sendSmtpTest}
+									>Send test</button
+								>
 							</div>
 						</div>
 						{#if smtpMessage}
