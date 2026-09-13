@@ -32,20 +32,26 @@ describe('main entrance resolver', () => {
 	});
 });
 
-describe('Block 4 dual entrance (straight-line fallback)', () => {
+describe('Block 4 dual entrance (prefer main road)', () => {
 	const block3Outdoor = [77.438869, 12.862155];
 	const nh = [77.436153, 12.862577];
+	const nearSide = [77.439036, 12.862558];
 	const mainRoad = [77.439093, 12.862145];
 	const block3Side = [77.439036, 12.862558];
 
-	it('from Block 3 outdoor prefers main-road by haversine (Map uses path length)', () => {
+	it('from Block 3 outdoor prefers main-road', () => {
 		const pin = resolveBestEntrance('Block 4', block3Outdoor);
 		assert.ok(getDistance(pin, mainRoad) < getDistance(pin, block3Side));
 	});
 
-	it('from NH prefers block3-side by haversine fallback', () => {
+	it('from NH prefers main-road (not side door just because it is closer)', () => {
 		const pin = resolveBestEntrance('Block 4', nh);
-		assert.ok(getDistance(pin, block3Side) < getDistance(pin, mainRoad));
+		assert.ok(getDistance(pin, mainRoad) < 5);
+	});
+
+	it('when already at Block-3-side, keeps side entrance', () => {
+		const pin = resolveBestEntrance('Block 4', nearSide);
+		assert.ok(getDistance(pin, block3Side) < 5);
 	});
 });
 

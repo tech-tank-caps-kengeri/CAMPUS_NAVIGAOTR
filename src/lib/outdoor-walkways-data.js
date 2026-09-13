@@ -313,3 +313,86 @@ export const OUTDOOR_WALKWAYS = [
 			[77.439869, 12.860547]
 		]
 	];
+
+/**
+ * Road class per OUTDOOR_WALKWAYS index.
+ * Used by weighted Dijkstra to prefer main corridors over indoor / side shortcuts.
+ * @typedef {'main'|'access'|'service'|'indoor'} WalkwayClass
+ * @type {WalkwayClass[]}
+ */
+export const WALKWAY_CLASSES = [
+	'main', // 0 Devdan → main road
+	'main', // 1 Block 4 main-road approach
+	'service', // 2 Block 4 Block-3-side outdoor approach
+	'indoor', // 3 Indoor corridor Block 3 ↔ Block 4
+	'access', // 4 Between Block 4 doors
+	'access', // 5 West outdoor toward Block 1
+	'main', // 6 South road ↔ amphitheatre
+	'access', // 7 West loop Block 1
+	'access', // 8 Amphitheatre mid-campus
+	'access', // 9 Amphitheatre N–S
+	'access', // 10 Devdan left-turn
+	'access', // 11 Devdan left-turn
+	'access', // 12 connector
+	'access', // 13 connector
+	'access', // 14 connector
+	'access', // 15 amphitheatre stub
+	'access', // 16 amphitheatre stub
+	'access', // 17 amphitheatre stub
+	'access', // 18 spine → main-road door
+	'service', // 19 spine → Block-3-side door
+	'access', // 20 spine → south-road junction
+	'access', // 21 west connector
+	'access', // 22 west connector
+	'access', // 23 Block 1 entrance
+	'access', // 24 Block 1 entrance
+	'access', // 25 Block 1 entrance
+	'access', // 26 Block 1 entrance
+	'main', // 27 NH / west → Block 1 direct
+	'access', // 28 connector
+	'access', // 29 NH → Block 2/3
+	'access', // 30 Block 1 → south road
+	'access', // 31 Devdan ↔ Architecture
+	'access', // 32 Block 4 door stub
+	'access', // 33 connector
+	'access', // 34 connector
+	'access', // 35 connector
+	'main', // 36 South spine Chapel / Architecture / Devdan
+	'access', // 37 south spine join
+	'access', // 38 Chapel approach
+	'access', // 39 MBA canteen
+	'access', // 40 MBA canteen
+	'access', // 41 MBA canteen
+	'access', // 42 North Canteen
+	'access', // 43 North Canteen
+	'access', // 44 North Canteen join
+	'main', // 45 Main east–west campus road
+	'access', // 46 Open Auditorium stub
+	'access', // 47 join to junction
+	'access', // 48 join to spine
+	'access', // 49 CCD stub
+	'access', // 50 Juice stub
+	'access', // 51 Block 6 stub
+	'access', // 52 Block 5 stub
+	'service', // 53 Laundry long east connector
+	'access', // 54 Laundry
+	'access' // 55 Devdan → laundry spine
+];
+
+/** @type {Record<WalkwayClass, number>} */
+export const WALKWAY_COST_MULTIPLIERS = {
+	main: 1,
+	access: 1.15,
+	service: 2.5,
+	indoor: 4
+};
+
+/** @param {number} index @returns {WalkwayClass} */
+export function getWalkwayClass(index) {
+	return WALKWAY_CLASSES[index] || 'access';
+}
+
+/** @param {WalkwayClass|string|undefined} cls */
+export function getWalkwayCostMultiplier(cls) {
+	return WALKWAY_COST_MULTIPLIERS[cls] || WALKWAY_COST_MULTIPLIERS.access;
+}

@@ -144,18 +144,32 @@ export function getMultiEntrances(name) {
 }
 
 /**
- * Pick the best entrance for a place. When multiple entrances exist and a start
- * position is known, choose the nearest entrance by straight-line distance.
- * Map.svelte may override this with outdoor-path length when the walkway graph is available.
+ * Pick the best entrance for a place.
+ * For multi-entrance places (Block 4 family): prefer the main-road door unless the
+ * walker is already near the Block-3-side / indoor spine (within nearSideMeters).
  * @param {string} name
  * @param {[number, number]|null|undefined} fromCoords
  * @param {[number, number]|null|undefined} fallback
+ * @param {{ nearSideMeters?: number }} [opts]
  * @returns {[number, number]|null}
  */
-export function resolveBestEntrance(name, fromCoords = null, fallback = null) {
+export function resolveBestEntrance(name, fromCoords = null, fallback = null, opts = {}) {
 	const multi = getMultiEntrances(name);
+	const nearSideMeters = opts.nearSideMeters ?? 45;
 
 	if (multi && Array.isArray(fromCoords) && fromCoords.length >= 2) {
+		const mainRoad = multi.find((e) => e.id === 'main-road') || multi[multi.length - 1];
+		const side = multi.find((e) => e.id === 'block3-side');
+
+		if (side) {
+			const distToSide = haversineMeters(fromCoords, side.coords);
+			if (distToSide <= nearSideMeters) {
+				return [...side.coords];
+			}
+		}
+
+		if (mainRoad) return [...mainRoad.coords];
+
 		let best = multi[0];
 		let bestDist = Infinity;
 		for (const entrance of multi) {

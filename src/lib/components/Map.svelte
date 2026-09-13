@@ -15,9 +15,10 @@
 		resolveBestEntrance,
 		getMultiEntrances
 	} from '$lib/main-entrances.js';
-	import { findOutdoorRoute, keyForCoord } from '$lib/outdoor-routing.js';
+	import { findOutdoorRoute, findOutdoorRouteAlternatives, findOutdoorRouteDetail, keyForCoord } from '$lib/outdoor-routing.js';
 	import { OUTDOOR_WALKWAYS } from '$lib/outdoor-walkways-data.js';
 	import { resolveActiveBlocks, getEntranceById, getBlockPreview, getPlaceById, isDestinationBlockedByPlaces } from '$lib/route-blocks-catalog.js';
+	import { trackRouteTrip, createRouteTripId } from '$lib/analytics-client.js';
 
 	const dispatch = createEventDispatcher();
 
@@ -131,6 +132,8 @@
 	export let gpsAccuracy = null;
 	export let routeBlockNotice = '';
 	export let campusBlockSummaries = [];
+	/** Show Google-style route picker sheet until user confirms a route. */
+	export let routePickerOpen = false;
 
 	const useClassicMode =
 		typeof window !== 'undefined' ? localStorage.getItem('cn_classic_mode') === 'true' : false;
@@ -148,6 +151,14 @@
 	let threeModelCache = new Map();
 	let eventBanners = [];
 	let activeRouteCoords = [];
+	/** @type {{ coordinates: number[][], meters: number, etaMinutes: number, label: string, classesUsed?: string[] }[]} */
+	let routeAlternatives = [];
+	let selectedRouteIndex = 0;
+	let routeSelectPulse = false;
+	let routeSelectPulseTimer = null;
+	let activeTripId = '';
+	let tripStartLogged = false;
+	let tripCompleted = false;
 	/** @type {{ blockedWalkwayIndices: number[], blockedEntranceIds: string[], blockedPlaces: string[] }} */
 	let routeBlockState = { blockedWalkwayIndices: [], blockedEntranceIds: [], blockedPlaces: [] };
 	let routeBlocksLoaded = false;
@@ -436,22 +447,30 @@
 		if (!multi || !fromCoords) {
 			return resolveBestEntrance(locationName, fromCoords, fallback);
 		}
+
+		// Prefer main-road door unless already near Block-3-side / indoor spine.
+		const side = multi.find((e) => e.id === 'block3-side');
+		const mainRoad = multi.find((e) => e.id === 'main-road');
+		if (side && getDistance(fromCoords, side.coords) <= 45) {
+			if (!isEntranceBlocked(locationName, side.id)) return [...side.coords];
+		}
+		if (mainRoad && !isEntranceBlocked(locationName, mainRoad.id)) {
+			return [...mainRoad.coords];
+		}
+
 		const opts = getOutdoorRouteOptions();
 		let best = null;
-		let bestLen = Infinity;
+		let bestCost = Infinity;
 		for (const entrance of multi) {
 			if (isEntranceBlocked(locationName, entrance.id)) continue;
-			const path = findOutdoorRoute(fromCoords, entrance.coords, opts);
-			if (!path || path.length < 2) continue;
-			let len = 0;
-			for (let i = 0; i < path.length - 1; i++) len += getDistance(path[i], path[i + 1]);
-			if (len < bestLen) {
-				bestLen = len;
+			const detail = findOutdoorRouteDetail(fromCoords, entrance.coords, opts);
+			if (!detail) continue;
+			if (detail.cost < bestCost) {
+				bestCost = detail.cost;
 				best = entrance.coords;
 			}
 		}
 		if (best) return [...best];
-		// All doors blocked — fall back to any unblocked main pin
 		const main = resolveMainEntrance(locationName, fallback);
 		if (main && !opts.blockedCoordKeys.includes(keyForCoord(main))) return main;
 		return resolveBestEntrance(locationName, fromCoords, fallback);
@@ -487,6 +506,14 @@
 				? pinned
 				: resolveOutdoorEntrance(pinned, locationName);
 		currentDestinationName = locationName;
+		if (activeTripId && !tripCompleted) {
+			trackRouteTrip({ tripId: activeTripId, event: 'cancel' });
+		}
+		activeTripId = createRouteTripId();
+		tripStartLogged = false;
+		tripCompleted = false;
+		routePickerOpen = false;
+		selectedRouteIndex = 0;
 		startNavigation(locationName);
 
 		if (destinationMarker) destinationMarker.remove();
@@ -721,17 +748,13 @@
 		if (!map) return;
 		isNavigating = true;
 		showRecenterBtn = false;
-		showNavOverlay = true;
+		// EventsSidebar trip sheet owns nav UI — avoid a second overlay on the map
+		showNavOverlay = false;
 		refreshBlockUserNotice(true);
+		setEventBannersVisible(false);
+		closeAllMapPopups();
 
 		dispatch('navigationStart', { name: locationName });
-
-		const popups = document.getElementsByClassName('maplibregl-popup');
-		if (popups.length) {
-			for (let i = 0; i < popups.length; i++) {
-				popups[i].remove();
-			}
-		}
 
 		startRouteDashAnimation();
 
@@ -760,6 +783,13 @@
 	}
 
 	export function stopNavigation() {
+		if (activeTripId && !tripCompleted) {
+			trackRouteTrip({ tripId: activeTripId, event: 'cancel' });
+		}
+		activeTripId = '';
+		tripStartLogged = false;
+		tripCompleted = false;
+
 		isNavigating = false;
 		showRecenterBtn = true;
 		showNavOverlay = false;
@@ -793,8 +823,27 @@
 				}
 			});
 		}
+		clearAltRouteLayers();
 		activeRouteCoords = [];
+		routeAlternatives = [];
+		selectedRouteIndex = 0;
+		routePickerOpen = false;
 		clearRouteConnector();
+		setEventBannersVisible(true);
+	}
+
+	function closeAllMapPopups() {
+		const popups = document.getElementsByClassName('maplibregl-popup');
+		while (popups.length) {
+			popups[0].remove();
+		}
+	}
+
+	function setEventBannersVisible(visible) {
+		for (const marker of eventBanners) {
+			const el = marker?.getElement?.();
+			if (el) el.style.display = visible ? '' : 'none';
+		}
 	}
 
 	export function handleRecenter() {
@@ -864,13 +913,17 @@
 
 				userHeadingConeEl = cone;
 
-				userMarker = new maplibregl.Marker({ element: el, draggable: false })
+				userMarker = new maplibregl.Marker({ element: el, draggable: true })
 					.setLngLat(userPos)
 					.addTo(map);
 
 				userMarker.on('dragstart', () => {
 					isManualLocation = true;
-					stopNavigation();
+					showRecenterBtn = true;
+				});
+				userMarker.on('dragend', () => {
+					isManualLocation = true;
+					showRecenterBtn = true;
 				});
 
 				startOrientationTracking();
@@ -922,6 +975,16 @@
 					if (directDist < 15) {
 						triggerArrivalCelebration(currentDestination);
 						dispatch('arrival', { destinationName: currentDestinationName });
+						if (activeTripId && !tripCompleted) {
+							tripCompleted = true;
+							trackRouteTrip({
+								tripId: activeTripId,
+								event: 'complete',
+								selectedAltIndex,
+								meters: distanceRemaining != null ? pathDist : undefined,
+								etaMinutes
+							});
+						}
 						stopNavigation();
 					}
 				}
@@ -1432,6 +1495,8 @@
 				coordinates: targetCoords
 			});
 
+			if (isNavigating) return;
+
 			const popup = new maplibregl.Popup({ offset: 25 })
 				.setLngLat(e.lngLat)
 				.setHTML(
@@ -1877,17 +1942,70 @@
 				}
 
 				setCachedRoute(start, end, directCoords);
+				routeAlternatives = [];
+				selectedRouteIndex = 0;
+				routePickerOpen = false;
+				logRouteTripStart({
+					start,
+					end,
+					routeSource: 'indoor_corridor',
+					altCount: 1,
+					selectedAltIndex: 0,
+					routeLabel: 'Via indoor corridor',
+					meters: pathLengthLocal(directCoords),
+					etaMinutes: Math.max(1, Math.round(pathLengthLocal(directCoords) / 80)),
+					classesUsed: ['indoor']
+				});
 				drawRoute(directCoords, fitToRoute);
 				return;
 			}
 
 			// Prefer outdoor walkways for normal campus trips (never cut through buildings).
-			const outdoorPath = findOutdoorRoute(start, end, getOutdoorRouteOptions());
-			if (outdoorPath && outdoorPath.length >= 2) {
-				setCachedRoute(start, end, outdoorPath);
-				drawRoute(outdoorPath, fitToRoute);
+			const alts = findOutdoorRouteAlternatives(start, end, {
+				...getOutdoorRouteOptions(),
+				k: 3
+			});
+			if (alts.length >= 1) {
+				routeAlternatives = alts.map((a) => ({
+					coordinates: a.coordinates,
+					meters: a.meters,
+					etaMinutes: a.etaMinutes,
+					label: a.label,
+					classesUsed: a.classesUsed || []
+				}));
+				const isFreshChoice = !tripStartLogged;
+				if (isFreshChoice) {
+					selectedRouteIndex = 0;
+					routePickerOpen = alts.length > 1;
+				} else {
+					selectedRouteIndex = Math.min(
+						selectedRouteIndex,
+						Math.max(0, routeAlternatives.length - 1)
+					);
+				}
+				const idx = selectedRouteIndex;
+				const chosen = routeAlternatives[idx];
+				setCachedRoute(start, end, chosen.coordinates);
+				logRouteTripStart({
+					start,
+					end,
+					routeSource: 'outdoor',
+					altCount: alts.length,
+					selectedAltIndex: idx,
+					routeLabel: chosen.label,
+					meters: chosen.meters,
+					etaMinutes: chosen.etaMinutes,
+					classesUsed: chosen.classesUsed || []
+				});
+				drawRouteNetwork(routeAlternatives, idx, fitToRoute || isFreshChoice);
+				etaMinutes = chosen.etaMinutes;
+				distanceRemaining = Math.round(chosen.meters);
 				return;
 			}
+
+			routeAlternatives = [];
+			selectedRouteIndex = 0;
+			routePickerOpen = false;
 
 			// Fallback: Ola walking directions to the outdoor destination (no indoor-corridor stitch).
 			const targetEnd = end;
@@ -1941,6 +2059,19 @@
 			}
 
 			setCachedRoute(start, targetEnd, rawCoords);
+			routeAlternatives = [];
+			selectedRouteIndex = 0;
+			routePickerOpen = false;
+			logRouteTripStart({
+				start,
+				end: targetEnd,
+				routeSource: 'ola',
+				altCount: 1,
+				selectedAltIndex: 0,
+				routeLabel: 'Ola walking',
+				meters: pathLengthLocal(rawCoords),
+				etaMinutes: Math.max(1, Math.round(pathLengthLocal(rawCoords) / 80))
+			});
 			drawRoute(rawCoords, fitToRoute);
 		} catch (err) {
 			console.error(err);
@@ -1985,57 +2116,251 @@
 		}
 	}
 
-	function drawRoute(coordinates, fitToRoute = false) {
-		activeRouteCoords = coordinates;
-		const geojson = {
-			type: 'Feature',
-			properties: {},
-			geometry: {
-				type: 'LineString',
-				coordinates
-			}
-		};
+	function pathLengthLocal(path) {
+		if (!path || path.length < 2) return 0;
+		let len = 0;
+		for (let i = 0; i < path.length - 1; i++) len += getDistance(path[i], path[i + 1]);
+		return len;
+	}
 
-		if (map.getSource('route')) {
-			map.getSource('route').setData(geojson);
-		} else {
+	function logRouteTripStart(payload) {
+		if (!activeTripId || tripStartLogged || tripCompleted) return;
+		tripStartLogged = true;
+		trackRouteTrip({
+			tripId: activeTripId,
+			event: 'start',
+			destinationName: currentDestinationName || payload.destinationName,
+			...payload
+		});
+	}
+
+	function pulseSelectedRouteVisual() {
+		routeSelectPulse = false;
+		if (routeSelectPulseTimer) clearTimeout(routeSelectPulseTimer);
+		// retrigger CSS animation
+		requestAnimationFrame(() => {
+			routeSelectPulse = true;
+			routeSelectPulseTimer = setTimeout(() => {
+				routeSelectPulse = false;
+			}, 420);
+		});
+		if (map?.getLayer('route')) {
+			try {
+				map.setPaintProperty('route', 'line-width', 12);
+				map.setPaintProperty('route-bg', 'line-width', 18);
+				setTimeout(() => {
+					if (!map?.getLayer('route')) return;
+					map.setPaintProperty('route', 'line-width', 8);
+					map.setPaintProperty('route-bg', 'line-width', 14);
+				}, 320);
+			} catch {
+				/* ignore */
+			}
+		}
+	}
+
+	function previewRouteAlternative(index) {
+		if (!routeAlternatives[index]) return;
+		selectedRouteIndex = index;
+		const chosen = routeAlternatives[index];
+		drawRouteNetwork(routeAlternatives, index, false);
+		etaMinutes = chosen.etaMinutes;
+		distanceRemaining = Math.round(chosen.meters);
+		pulseSelectedRouteVisual();
+	}
+
+	function confirmRouteAlternative() {
+		selectRouteAlternative(selectedRouteIndex, { fit: true, fromPicker: true });
+	}
+
+	function selectRouteAlternative(index, { fit = false, fromPicker = true } = {}) {
+		if (!routeAlternatives[index]) return;
+		selectedRouteIndex = index;
+		const chosen = routeAlternatives[index];
+		drawRouteNetwork(routeAlternatives, index, fit);
+		etaMinutes = chosen.etaMinutes;
+		distanceRemaining = Math.round(chosen.meters);
+		pulseSelectedRouteVisual();
+		// Hide the card selector after confirm; keep other paths visible on the map
+		routePickerOpen = false;
+		if (activeTripId && !tripCompleted) {
+			trackRouteTrip({
+				tripId: activeTripId,
+				event: 'select',
+				selectedAltIndex: index,
+				routeLabel: chosen.label,
+				meters: chosen.meters,
+				etaMinutes: chosen.etaMinutes,
+				classesUsed: chosen.classesUsed || []
+			});
+		}
+	}
+
+	function clearAltRouteLayers() {
+		if (!map) return;
+		if (map.getSource('route-alts')) {
+			map.getSource('route-alts').setData({ type: 'FeatureCollection', features: [] });
+		}
+	}
+
+	function ensureRouteLayers() {
+		if (!map) return;
+
+		if (!map.getSource('route-alts')) {
+			map.addSource('route-alts', {
+				type: 'geojson',
+				data: { type: 'FeatureCollection', features: [] }
+			});
+			map.addLayer({
+				id: 'route-alts-casing',
+				type: 'line',
+				source: 'route-alts',
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: {
+					'line-color': '#ffffff',
+					'line-width': 10,
+					'line-opacity': 0.9
+				}
+			});
+			map.addLayer({
+				id: 'route-alts',
+				type: 'line',
+				source: 'route-alts',
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: {
+					'line-color': '#94a3b8',
+					'line-width': 6,
+					'line-opacity': 0.85
+				}
+			});
+			// Wide invisible hit target for tapping a grey route
+			map.addLayer({
+				id: 'route-alts-hit',
+				type: 'line',
+				source: 'route-alts',
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
+				paint: {
+					'line-color': '#000000',
+					'line-width': 28,
+					'line-opacity': 0.01
+				}
+			});
+			map.on('click', 'route-alts-hit', (e) => {
+				const f = e.features?.[0];
+				const idx = f?.properties?.index;
+				if (idx == null) return;
+				selectRouteAlternative(Number(idx), { fit: false, fromPicker: true });
+			});
+			map.on('mouseenter', 'route-alts-hit', () => {
+				map.getCanvas().style.cursor = 'pointer';
+			});
+			map.on('mouseleave', 'route-alts-hit', () => {
+				map.getCanvas().style.cursor = '';
+			});
+		}
+
+		if (!map.getSource('route')) {
 			map.addSource('route', {
 				type: 'geojson',
-				data: geojson
+				data: {
+					type: 'Feature',
+					properties: {},
+					geometry: { type: 'LineString', coordinates: [] }
+				}
 			});
 			map.addLayer({
 				id: 'route-bg',
 				type: 'line',
 				source: 'route',
-				layout: {
-					'line-join': 'round',
-					'line-cap': 'round'
-				},
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
 				paint: {
 					'line-color': '#1d4ed8',
-					'line-width': 22,
-					'line-opacity': 0.3
+					'line-width': 14,
+					'line-opacity': 0.28
 				}
 			});
 			map.addLayer({
 				id: 'route',
 				type: 'line',
 				source: 'route',
-				layout: {
-					'line-join': 'round',
-					'line-cap': 'round'
-				},
+				layout: { 'line-join': 'round', 'line-cap': 'round' },
 				paint: {
-					'line-color': '#3b82f6',
-					'line-width': 16,
-					'line-opacity': 0.95,
+					'line-color': '#2563eb',
+					'line-width': 8,
+					'line-opacity': 0.98,
 					'line-dasharray': [0, 4, 3, 2]
 				}
 			});
 		}
+	}
+
+	/**
+	 * Google Maps–style: draw all alternatives in grey, selected route in blue on top.
+	 * @param {{ coordinates: number[][] }[]} alts
+	 * @param {number} selectedIdx
+	 * @param {boolean} fitToRoute
+	 */
+	function drawRouteNetwork(alts, selectedIdx = 0, fitToRoute = false) {
+		if (!map || !alts?.length) return;
+		ensureRouteLayers();
+
+		const selected = alts[selectedIdx] || alts[0];
+		activeRouteCoords = selected.coordinates;
+		selectedRouteIndex = selectedIdx;
+
+		const otherFeatures = alts
+			.map((alt, i) => ({
+				type: 'Feature',
+				properties: { index: i },
+				geometry: { type: 'LineString', coordinates: alt.coordinates }
+			}))
+			.filter((_, i) => i !== selectedIdx);
+
+		map.getSource('route-alts').setData({
+			type: 'FeatureCollection',
+			features: otherFeatures
+		});
+
+		map.getSource('route').setData({
+			type: 'Feature',
+			properties: { selected: true },
+			geometry: {
+				type: 'LineString',
+				coordinates: selected.coordinates
+			}
+		});
+
+		// Keep selected route layers above alternatives
+		try {
+			if (map.getLayer('route-bg')) map.moveLayer('route-bg');
+			if (map.getLayer('route')) map.moveLayer('route');
+		} catch {
+			/* style may not be ready */
+		}
 
 		if (fitToRoute) {
-			fitRouteBounds(geojson.geometry.coordinates);
+			const allCoords = alts.flatMap((a) => a.coordinates || []);
+			if (allCoords.length) fitRouteBounds(allCoords);
+		}
+	}
+
+	function drawRoute(coordinates, fitToRoute = false) {
+		ensureRouteLayers();
+		clearAltRouteLayers();
+		activeRouteCoords = coordinates;
+		routeAlternatives = [];
+		selectedRouteIndex = 0;
+		routePickerOpen = false;
+		map.getSource('route').setData({
+			type: 'Feature',
+			properties: {},
+			geometry: {
+				type: 'LineString',
+				coordinates
+			}
+		});
+		if (fitToRoute) {
+			fitRouteBounds(coordinates);
 		}
 	}
 
@@ -2102,6 +2427,59 @@
 			<span class="chip-text">
 				{campusBlockSummaries.length} blocked on campus
 			</span>
+		</div>
+	{/if}
+
+	{#if routePickerOpen && routeAlternatives.length > 1}
+		{@const chosen = routeAlternatives[selectedRouteIndex] || routeAlternatives[0]}
+		<div
+			class="route-sheet"
+			class:pulse={routeSelectPulse}
+			role="dialog"
+			aria-label="Choose a route"
+		>
+			<div class="route-sheet-grab" aria-hidden="true"></div>
+			<div class="route-sheet-header">
+				<div class="route-sheet-dest">
+					<span class="route-sheet-kicker">Walking to</span>
+					<span class="route-sheet-title">{currentDestinationName || 'Destination'}</span>
+				</div>
+				<div class="route-sheet-summary">
+					<span class="route-sheet-eta">{chosen?.etaMinutes ?? '—'} min</span>
+					<span class="route-sheet-dot" aria-hidden="true">·</span>
+					<span class="route-sheet-meters"
+						>{chosen ? Math.round(chosen.meters) : '—'} m</span
+					>
+				</div>
+				<p class="route-sheet-hint">All options are on the map — pick one, then start</p>
+			</div>
+			<div class="route-sheet-cards" role="listbox">
+				{#each routeAlternatives as alt, i}
+					<button
+						type="button"
+						class="route-card"
+						class:selected={selectedRouteIndex === i}
+						class:pulse={routeSelectPulse && selectedRouteIndex === i}
+						role="option"
+						aria-selected={selectedRouteIndex === i}
+						on:click={() => previewRouteAlternative(i)}
+					>
+						<span class="route-card-swatch" class:on={selectedRouteIndex === i} aria-hidden="true"
+						></span>
+						<span class="route-card-eta">{alt.etaMinutes} min</span>
+						<span class="route-card-dist">{Math.round(alt.meters)} m</span>
+						<span class="route-card-via">{alt.label || `Route ${i + 1}`}</span>
+					</button>
+				{/each}
+			</div>
+			<div class="route-sheet-actions">
+				<button type="button" class="route-sheet-cancel" on:click={() => stopNavigation()}>
+					Cancel
+				</button>
+				<button type="button" class="route-sheet-confirm" on:click={confirmRouteAlternative}>
+					Start · {chosen?.etaMinutes ?? '—'} min
+				</button>
+			</div>
 		</div>
 	{/if}
 </div>
@@ -2270,6 +2648,245 @@
 			bottom: 45px;
 			right: 10px;
 		}
+	}
+
+	.route-sheet {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 1010;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+		border-radius: 22px 22px 0 0;
+		background: #ffffff;
+		box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.2);
+		pointer-events: auto;
+		animation: routeSheetRise 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	@keyframes routeSheetRise {
+		from {
+			opacity: 0.4;
+			transform: translateY(40%);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	.route-sheet.pulse {
+		animation:
+			routeSheetRise 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+			routeSheetGlow 0.4s ease;
+	}
+
+	@keyframes routeSheetGlow {
+		0% {
+			box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.2);
+		}
+		50% {
+			box-shadow: 0 -12px 48px rgba(37, 99, 235, 0.28);
+		}
+		100% {
+			box-shadow: 0 -12px 40px rgba(15, 23, 42, 0.2);
+		}
+	}
+
+	.route-sheet-grab {
+		width: 40px;
+		height: 4px;
+		border-radius: 999px;
+		background: #cbd5e1;
+		margin: 4px auto 2px;
+	}
+
+	.route-sheet-header {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.route-sheet-dest {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.route-sheet-kicker {
+		font-size: 11px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: #64748b;
+	}
+
+	.route-sheet-title {
+		font-size: 18px;
+		font-weight: 800;
+		color: #0f172a;
+		line-height: 1.2;
+	}
+
+	.route-sheet-summary {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		margin-top: 2px;
+	}
+
+	.route-sheet-eta {
+		font-size: 22px;
+		font-weight: 800;
+		color: #1d4ed8;
+		letter-spacing: -0.02em;
+	}
+
+	.route-sheet-dot {
+		color: #94a3b8;
+		font-weight: 700;
+	}
+
+	.route-sheet-meters {
+		font-size: 14px;
+		font-weight: 600;
+		color: #475569;
+	}
+
+	.route-sheet-hint {
+		margin: 0;
+		font-size: 12px;
+		color: #64748b;
+	}
+
+	.route-sheet-cards {
+		display: flex;
+		gap: 10px;
+		overflow-x: auto;
+		scrollbar-width: none;
+		-webkit-overflow-scrolling: touch;
+		padding: 2px 0 4px;
+	}
+
+	.route-sheet-cards::-webkit-scrollbar {
+		display: none;
+	}
+
+	.route-sheet-actions {
+		display: grid;
+		grid-template-columns: 1fr 1.6fr;
+		gap: 10px;
+	}
+
+	.route-sheet-cancel {
+		border: 1px solid #e2e8f0;
+		border-radius: 14px;
+		padding: 14px 12px;
+		background: #f8fafc;
+		color: #334155;
+		font-size: 14px;
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.route-sheet-confirm {
+		border: none;
+		border-radius: 14px;
+		padding: 14px 12px;
+		background: #2563eb;
+		color: #fff;
+		font-size: 14px;
+		font-weight: 800;
+		cursor: pointer;
+		box-shadow: 0 8px 20px rgba(37, 99, 235, 0.32);
+	}
+
+	.route-sheet-confirm:active {
+		transform: scale(0.98);
+	}
+
+	.route-card {
+		flex: 0 0 auto;
+		min-width: 128px;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 2px;
+		padding: 12px 14px;
+		border: 2px solid #e2e8f0;
+		border-radius: 14px;
+		background: #f8fafc;
+		cursor: pointer;
+		text-align: left;
+		color: #0f172a;
+		transition:
+			border-color 0.18s ease,
+			background 0.18s ease,
+			transform 0.18s ease,
+			box-shadow 0.18s ease;
+	}
+
+	.route-card.selected {
+		border-color: #2563eb;
+		background: #eff6ff;
+		box-shadow: 0 0 0 1px #2563eb;
+	}
+
+	.route-card.pulse {
+		animation: routeCardPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+
+	@keyframes routeCardPop {
+		0% {
+			transform: scale(1);
+		}
+		35% {
+			transform: scale(1.06);
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
+
+	.route-card-swatch {
+		width: 100%;
+		height: 4px;
+		border-radius: 999px;
+		background: #94a3b8;
+		margin-bottom: 4px;
+	}
+
+	.route-card-swatch.on {
+		background: #2563eb;
+	}
+
+	.route-card-eta {
+		font-size: 17px;
+		font-weight: 800;
+		letter-spacing: -0.02em;
+		color: #1d4ed8;
+	}
+
+	.route-card.selected .route-card-eta {
+		color: #1e40af;
+	}
+
+	.route-card-dist {
+		font-size: 12px;
+		color: #64748b;
+		font-weight: 600;
+	}
+
+	.route-card-via {
+		font-size: 11px;
+		color: #475569;
+		max-width: 140px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.exit-indoor-btn {

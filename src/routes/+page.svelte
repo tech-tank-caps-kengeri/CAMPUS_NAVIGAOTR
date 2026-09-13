@@ -39,6 +39,7 @@
 	// Increment to tell the SearchBar to force-close its dropdown
 	let searchCloseTrigger = 0;
 	let showFeedbackPrompt = false;
+	let routePickerOpen = false;
 
 	// Live walk telemetry (bound from Map.svelte, rendered by the trip sheet)
 	let distanceRemaining = null;
@@ -234,6 +235,7 @@
 	function handleNavigationStart(event) {
 		isNavigating = true;
 		closeSubVenuePopup();
+		showFeedbackPrompt = false;
 		sidebarMinimized = true; // clear Campus Hub so the map / trip sheet stays usable
 		if (event.detail && event.detail.name) {
 			currentDestinationName = event.detail.name;
@@ -485,6 +487,7 @@
 	}
 
 	function openSubVenuePopup(blockName, venues, highlight = '') {
+		if (isNavigating) return;
 		selectedBlockName = blockName;
 		currentSubVenues = venues || [];
 		highlightedVenue = highlight;
@@ -578,6 +581,7 @@
 		bind:showNavOverlay
 		bind:routeBlockNotice
 		bind:campusBlockSummaries
+		bind:routePickerOpen
 		on:selectBuilding={handleBlockSelection}
 		on:navigationStart={handleNavigationStart}
 		on:navigationEnd={handleNavigationEnd}
@@ -587,6 +591,7 @@
 	<EventsSidebar
 		onNavigate={handleNavigation}
 		{isNavigating}
+		{routePickerOpen}
 		{distanceRemaining}
 		{etaMinutes}
 		{nextInstruction}
@@ -606,7 +611,7 @@
 		}}
 	/>
 	<SubVenuePopup
-		visible={showSubVenuePopup}
+		visible={showSubVenuePopup && !isNavigating}
 		blockName={selectedBlockName}
 		subVenues={currentSubVenues}
 		{highlightedVenue}
@@ -621,7 +626,10 @@
 		}}
 	/>
 
-	<FeedbackPrompt open={showFeedbackPrompt} on:close={() => (showFeedbackPrompt = false)} />
+	<FeedbackPrompt
+		open={showFeedbackPrompt && !isNavigating}
+		on:close={() => (showFeedbackPrompt = false)}
+	/>
 
 	<!-- Floating What's New Button -->
 	<!-- <button class="whats-new-trigger" on:click={openWhatsNew} title="What's New in this version">
