@@ -348,6 +348,9 @@
 									<div class="event-poster-title">{event.title}</div>
 									<div class="event-poster-meta">
 										{event.location?.name || event.venue || ''} · {formatDate(event.date)}
+										{#if event.venueinfo}
+											<div class="event-poster-venueinfo">{event.venueinfo}</div>
+										{/if}
 									</div>
 								</div>
 							</div>
@@ -990,6 +993,13 @@
 		font-size: 11px;
 		color: #64748b;
 		font-weight: 600;
+	}
+
+	.event-poster-venueinfo {
+		margin-top: 2px;
+		font-size: 10px;
+		color: #94a3b8;
+		font-weight: 500;
 	}
 
 	/* Events Styling */
