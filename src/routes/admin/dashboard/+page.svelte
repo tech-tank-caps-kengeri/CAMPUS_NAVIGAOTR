@@ -1091,6 +1091,11 @@
 													📍 {event.location?.name || event.venue}
 												</div>
 											{/if}
+											{#if event.venueinfo}
+												<div class="meta-item">
+													🏠 {event.venueinfo}
+												</div>
+											{/if}
 											{#each getAllEventPocs(event) as poc}
 												<div class="meta-item">
 													📞 {poc.role}{poc.name ? ` · ${poc.name}` : ''}{poc.phone
