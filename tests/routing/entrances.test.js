@@ -20,6 +20,13 @@ describe('main entrance resolver', () => {
 		assert.ok(Math.abs(pin[0] - 77.439093) < 1e-3);
 	});
 
+	it('Main Gate resolves to campus main gate entrance', () => {
+		const pin = resolveMainEntrance('Main Gate');
+		assert.ok(pin);
+		assert.ok(Math.abs(pin[0] - 77.435001) < 1e-9);
+		assert.ok(Math.abs(pin[1] - 12.863724) < 1e-9);
+	});
+
 	it('Devdan Auditorium does not resolve to Block 1', () => {
 		const pin = resolveVenueEntrance('Auditorium', 'Devdan Block', MAIN_ENTRANCES['Devdan Block']);
 		assert.ok(pin);
@@ -29,6 +36,15 @@ describe('main entrance resolver', () => {
 	it('Block 4 multi-entrances exist for Gym and South Canteen', () => {
 		assert.equal(getMultiEntrances('Gym')?.length, 2);
 		assert.equal(getMultiEntrances('South Canteen')?.length, 2);
+	});
+
+	it('Block 1 has south front and north entrance', () => {
+		const entrances = getMultiEntrances('Block 1');
+		assert.equal(entrances?.length, 2);
+		const north = entrances.find((e) => e.id === 'north-entrance');
+		assert.ok(north);
+		assert.ok(Math.abs(north.coords[1] - 12.86313115953207) < 1e-9);
+		assert.ok(Math.abs(north.coords[0] - 77.4377926188033) < 1e-9);
 	});
 });
 

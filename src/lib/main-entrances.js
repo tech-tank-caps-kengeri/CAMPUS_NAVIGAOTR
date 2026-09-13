@@ -23,6 +23,9 @@ export const MAIN_ENTRANCES = {
 	'Devadan Block': [77.43944299818281, 12.860406581107178],
 	'PU College': [77.43727127425038, 12.860561896756215],
 
+	// Campus gates
+	'Main Gate': [77.435001, 12.863724],
+
 	// Amenities / outdoor
 	'Open Auditorium': [77.438488, 12.862438],
 	'North Canteen': [77.43921733062979, 12.859661471841568],
@@ -76,6 +79,18 @@ export const MAIN_ENTRANCES = {
  * Routing picks the entrance closest to the walker's start.
  */
 export const MULTI_ENTRANCES = {
+	'Block 1': [
+		{
+			id: 'south-front',
+			label: 'South front',
+			coords: [77.43794, 12.8627]
+		},
+		{
+			id: 'north-entrance',
+			label: 'North entrance',
+			coords: [77.4377926188033, 12.86313115953207]
+		}
+	],
 	'Block 4': [
 		{
 			id: 'block3-side',

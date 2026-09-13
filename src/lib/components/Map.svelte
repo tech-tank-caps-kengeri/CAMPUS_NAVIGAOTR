@@ -17,7 +17,13 @@
 	} from '$lib/main-entrances.js';
 	import { findOutdoorRoute, keyForCoord } from '$lib/outdoor-routing.js';
 	import { OUTDOOR_WALKWAYS } from '$lib/outdoor-walkways-data.js';
-	import { resolveActiveBlocks, getEntranceById, getBlockPreview, getPlaceById, isDestinationBlockedByPlaces } from '$lib/route-blocks-catalog.js';
+	import {
+		resolveActiveBlocks,
+		getEntranceById,
+		getBlockPreview,
+		getPlaceById,
+		isDestinationBlockedByPlaces
+	} from '$lib/route-blocks-catalog.js';
 
 	const dispatch = createEventDispatcher();
 
@@ -250,7 +256,7 @@
 
 	/** Outdoor front approaches — used when arriving from outside the indoor corridor. */
 	const BUILDING_OUTDOOR_ENTRANCES = {
-		'Block 1': [77.43794, 12.86270],
+		'Block 1': [77.43794, 12.8627],
 		'Block 2': [77.43819739350108, 12.862987292549626],
 		'Block 3': [77.438869, 12.862155],
 		// Default main-road entrance; navigateTo picks Block-3-side vs main-road by outdoor path
@@ -1678,8 +1684,7 @@
 
 				let title = first?.title || 'Event';
 				if (title.length > 22) title = `${title.slice(0, 20)}…`;
-				const countHtml =
-					count > 1 ? `<span class="event-banner-count">${count}</span>` : '';
+				const countHtml = count > 1 ? `<span class="event-banner-count">${count}</span>` : '';
 
 				const safeTitle = String(title)
 					.replace(/&/g, '&amp;')
