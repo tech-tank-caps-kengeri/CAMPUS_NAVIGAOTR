@@ -13,6 +13,8 @@
 	import EventPocCall from '$lib/components/EventPocCall.svelte';
 
 	export let isNavigating = false;
+	/** When true, Map owns a full-bleed route picker — hide the trip sheet. */
+	export let routePickerOpen = false;
 	export let destinationName = '';
 	export let onStopNavigation = () => {};
 	export let onNavigate = () => {}; // Callback when user selects a location
@@ -222,7 +224,7 @@
 	on:mouseenter={() => (isHovered = true)}
 	on:mouseleave={() => (isHovered = false)}
 >
-	{#if isNavigating}
+	{#if isNavigating && !routePickerOpen}
 		<!-- Walking Trip Sheet — mobile-first, hero + action layout. -->
 		<div class="trip-sheet" role="region" aria-label="Walking navigation">
 			{#if routeBlockNotice}

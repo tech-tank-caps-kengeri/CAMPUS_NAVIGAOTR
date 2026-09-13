@@ -1778,6 +1778,21 @@
 							>
 							<span class="analytics-hint">Last 14 days</span>
 						</div>
+						<div class="analytics-card">
+							<span class="analytics-label">Route trips</span>
+							<strong class="analytics-value">{analyticsSummary.routeTripsTotal || 0}</strong>
+							<span class="analytics-hint">Last 30 days</span>
+						</div>
+						<div class="analytics-card">
+							<span class="analytics-label">Route completion</span>
+							<strong class="analytics-value"
+								>{analyticsSummary.routeCompletionRate || 0}%</strong
+							>
+							<span class="analytics-hint"
+								>{analyticsSummary.routeTripsCompleted || 0} completed · avg
+								{analyticsSummary.avgRouteMeters || 0} m</span
+							>
+						</div>
 					</div>
 
 					<div class="analytics-panels">
@@ -1801,6 +1816,80 @@
 									<p class="empty-inline">No traffic data yet — open the map on a phone to seed.</p>
 								{/if}
 							</div>
+						</section>
+
+						<section class="analytics-panel">
+							<h2>Popular destinations</h2>
+							<p class="analytics-panel-sub">Where people navigate (last 30 days)</p>
+							{#if !(analyticsSummary.topDestinations || []).length}
+								<p class="empty-inline">No route trips yet.</p>
+							{:else}
+								<ul class="feedback-list">
+									{#each analyticsSummary.topDestinations as dest}
+										<li class="feedback-item">
+											<div class="feedback-top">
+												<span class="feedback-stars">{dest.name}</span>
+												<span class="feedback-time">{dest.count} trips</span>
+											</div>
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						</section>
+
+						<section class="analytics-panel">
+							<h2>Route alternatives chosen</h2>
+							<p class="analytics-panel-sub">Which Route 1/2/3 people pick</p>
+							{#if !(analyticsSummary.routeAltUsage || []).length}
+								<p class="empty-inline">No alternative selections yet.</p>
+							{:else}
+								<div class="peak-list">
+									{#each analyticsSummary.routeAltUsage as alt}
+										<div class="peak-row">
+											<span class="peak-hour">{alt.label}</span>
+											<div class="peak-bar-track">
+												<div
+													class="peak-bar-fill"
+													style="width: {peakBarWidth(
+														alt.count,
+														Math.max(
+															1,
+															...(analyticsSummary.routeAltUsage || []).map((a) => a.count || 0)
+														)
+													)}%"
+												></div>
+											</div>
+											<span class="peak-count">{alt.count}</span>
+										</div>
+									{/each}
+								</div>
+							{/if}
+						</section>
+
+						<section class="analytics-panel">
+							<h2>Recent route trips</h2>
+							<p class="analytics-panel-sub">For tuning main-road vs alternatives</p>
+							{#if !(analyticsSummary.recentRouteTrips || []).length}
+								<p class="empty-inline">No trips recorded yet.</p>
+							{:else}
+								<ul class="feedback-list">
+									{#each analyticsSummary.recentRouteTrips as trip}
+										<li class="feedback-item">
+											<div class="feedback-top">
+												<span class="feedback-stars">{trip.destinationName}</span>
+												<span class="feedback-time">{relativeTime(trip.createdAt)}</span>
+											</div>
+											<p class="feedback-comment">
+												{trip.status} · Route {(trip.selectedAltIndex || 0) + 1}
+												{#if trip.routeLabel}
+													· {trip.routeLabel}
+												{/if}
+												· {trip.meters} m · {trip.routeSource}
+											</p>
+										</li>
+									{/each}
+								</ul>
+							{/if}
 						</section>
 
 						<section class="analytics-panel">

@@ -24,15 +24,21 @@ async function getFeedbackCollection() {
 	return db ? db.collection('analytics_feedback') : null;
 }
 
+async function getRouteTripsCollection() {
+	const db = await getMongoDb();
+	return db ? db.collection('analytics_route_trips') : null;
+}
+
 let indexesEnsured = false;
 
 async function ensureIndexes() {
 	if (indexesEnsured) return;
 	try {
-		const [devices, sessions, feedback] = await Promise.all([
+		const [devices, sessions, feedback, routeTrips] = await Promise.all([
 			getDevicesCollection(),
 			getSessionsCollection(),
-			getFeedbackCollection()
+			getFeedbackCollection(),
+			getRouteTripsCollection()
 		]);
 		if (devices) {
 			await devices.createIndex({ deviceId: 1 }, { unique: true });
@@ -47,6 +53,13 @@ async function ensureIndexes() {
 		if (feedback) {
 			await feedback.createIndex({ createdAt: -1 });
 			await feedback.createIndex({ deviceId: 1 });
+		}
+		if (routeTrips) {
+			await routeTrips.createIndex({ tripId: 1 }, { unique: true });
+			await routeTrips.createIndex({ createdAt: -1 });
+			await routeTrips.createIndex({ destinationName: 1, createdAt: -1 });
+			await routeTrips.createIndex({ deviceId: 1, createdAt: -1 });
+			await routeTrips.createIndex({ status: 1, createdAt: -1 });
 		}
 		indexesEnsured = true;
 	} catch (err) {
@@ -300,7 +313,8 @@ export async function getAnalyticsSummary() {
 				comment: doc.comment || '',
 				createdAt: doc.createdAt,
 				promptedAt: doc.promptedAt
-			}))
+			})),
+			...(await getRouteTripAnalytics())
 		};
 	} catch (err) {
 		log.error('getAnalyticsSummary failed', { err });
@@ -311,7 +325,212 @@ export async function getAnalyticsSummary() {
 			peakHours: Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 })),
 			avgSessionMinutes: 0,
 			avgDailyMinutesPerDevice: 0,
-			recentFeedback: []
+			recentFeedback: [],
+			...emptyRouteTripAnalytics()
 		};
+	}
+}
+
+function emptyRouteTripAnalytics() {
+	return {
+		routeTripsTotal: 0,
+		routeTripsCompleted: 0,
+		routeCompletionRate: 0,
+		avgRouteMeters: 0,
+		topDestinations: [],
+		routeAltUsage: [],
+		routeSources: [],
+		recentRouteTrips: []
+	};
+}
+
+function roundCoord(n) {
+	return Math.round(Number(n) * 10000) / 10000;
+}
+
+function sanitizeDestinationName(name) {
+	return String(name || 'Destination')
+		.trim()
+		.slice(0, 120);
+}
+
+/**
+ * Upsert a navigation trip for route-optimization analytics.
+ * Does not store full polylines — only destination, rounded endpoints, alt choice, length, status.
+ * @param {{
+ *   tripId: string,
+ *   deviceId: string,
+ *   sessionId?: string,
+ *   event: 'start'|'select'|'complete'|'cancel',
+ *   destinationName?: string,
+ *   start?: number[],
+ *   end?: number[],
+ *   routeSource?: string,
+ *   altCount?: number,
+ *   selectedAltIndex?: number,
+ *   routeLabel?: string,
+ *   meters?: number,
+ *   etaMinutes?: number,
+ *   classesUsed?: string[]
+ * }} input
+ */
+export async function recordRouteTrip(input) {
+	try {
+		await ensureIndexes();
+		const trips = await getRouteTripsCollection();
+		if (!trips) return null;
+
+		const tripId = String(input.tripId || '').trim();
+		if (!tripId || tripId.length < 8 || tripId.length > 128) return null;
+		if (!validateDeviceId(input.deviceId)) return null;
+
+		const event = input.event;
+		if (!['start', 'select', 'complete', 'cancel'].includes(event)) return null;
+
+		const nowIso = new Date().toISOString();
+		const existing = await trips.findOne({ tripId });
+
+		if (event === 'start' || !existing) {
+			const doc = {
+				tripId,
+				deviceId: input.deviceId,
+				sessionId: validateSessionId(input.sessionId) ? input.sessionId : '',
+				destinationName: sanitizeDestinationName(input.destinationName),
+				startApprox:
+					Array.isArray(input.start) && input.start.length >= 2
+						? [roundCoord(input.start[0]), roundCoord(input.start[1])]
+						: null,
+				endApprox:
+					Array.isArray(input.end) && input.end.length >= 2
+						? [roundCoord(input.end[0]), roundCoord(input.end[1])]
+						: null,
+				routeSource: String(input.routeSource || 'outdoor').slice(0, 32),
+				altCount: Number(input.altCount) || 1,
+				selectedAltIndex: Number(input.selectedAltIndex) || 0,
+				routeLabel: String(input.routeLabel || '').slice(0, 80),
+				meters: Math.max(0, Math.round(Number(input.meters) || 0)),
+				etaMinutes: Math.max(0, Math.round(Number(input.etaMinutes) || 0)),
+				classesUsed: Array.isArray(input.classesUsed)
+					? input.classesUsed.filter((c) => typeof c === 'string').slice(0, 8)
+					: [],
+				status: 'started',
+				createdAt: nowIso,
+				updatedAt: nowIso
+			};
+			await trips.updateOne({ tripId }, { $set: doc }, { upsert: true });
+			const { _id, ...rest } = doc;
+			return rest;
+		}
+
+		/** @type {Record<string, unknown>} */
+		const patch = { updatedAt: nowIso };
+		if (input.selectedAltIndex != null) patch.selectedAltIndex = Number(input.selectedAltIndex) || 0;
+		if (input.routeLabel) patch.routeLabel = String(input.routeLabel).slice(0, 80);
+		if (input.meters != null) patch.meters = Math.max(0, Math.round(Number(input.meters) || 0));
+		if (input.etaMinutes != null) {
+			patch.etaMinutes = Math.max(0, Math.round(Number(input.etaMinutes) || 0));
+		}
+		if (input.routeSource) patch.routeSource = String(input.routeSource).slice(0, 32);
+		if (Array.isArray(input.classesUsed)) {
+			patch.classesUsed = input.classesUsed.filter((c) => typeof c === 'string').slice(0, 8);
+		}
+		if (event === 'complete' && existing.status !== 'completed') {
+			patch.status = 'completed';
+			patch.completedAt = nowIso;
+		} else if (event === 'cancel' && existing.status === 'started') {
+			patch.status = 'cancelled';
+			patch.cancelledAt = nowIso;
+		} else if (event === 'select' && existing.status === 'started') {
+			patch.status = 'started';
+		}
+
+		await trips.updateOne({ tripId }, { $set: patch });
+		return { tripId, ...patch };
+	} catch (err) {
+		log.error('recordRouteTrip failed', { err });
+		return null;
+	}
+}
+
+async function getRouteTripAnalytics() {
+	try {
+		const trips = await getRouteTripsCollection();
+		if (!trips) return emptyRouteTripAnalytics();
+
+		const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+		const recent = await trips
+			.find({ createdAt: { $gte: since } })
+			.project({
+				tripId: 1,
+				destinationName: 1,
+				routeSource: 1,
+				selectedAltIndex: 1,
+				routeLabel: 1,
+				meters: 1,
+				status: 1,
+				createdAt: 1,
+				altCount: 1
+			})
+			.sort({ createdAt: -1 })
+			.limit(500)
+			.toArray();
+
+		const total = recent.length;
+		const completed = recent.filter((t) => t.status === 'completed').length;
+		const metersSum = recent.reduce((s, t) => s + (Number(t.meters) || 0), 0);
+
+		/** @type {Record<string, number>} */
+		const destCounts = {};
+		/** @type {Record<string, number>} */
+		const altCounts = {};
+		/** @type {Record<string, number>} */
+		const sourceCounts = {};
+
+		for (const t of recent) {
+			const dest = t.destinationName || 'Unknown';
+			destCounts[dest] = (destCounts[dest] || 0) + 1;
+			const altKey = `Route ${(Number(t.selectedAltIndex) || 0) + 1}`;
+			altCounts[altKey] = (altCounts[altKey] || 0) + 1;
+			const src = t.routeSource || 'outdoor';
+			sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+		}
+
+		const topDestinations = Object.entries(destCounts)
+			.map(([name, count]) => ({ name, count }))
+			.sort((a, b) => b.count - a.count)
+			.slice(0, 10);
+
+		const routeAltUsage = Object.entries(altCounts)
+			.map(([label, count]) => ({ label, count }))
+			.sort((a, b) => b.count - a.count);
+
+		const routeSources = Object.entries(sourceCounts)
+			.map(([source, count]) => ({ source, count }))
+			.sort((a, b) => b.count - a.count);
+
+		const recentRouteTrips = recent.slice(0, 15).map((t) => ({
+			tripId: t.tripId,
+			destinationName: t.destinationName,
+			routeLabel: t.routeLabel || '',
+			selectedAltIndex: t.selectedAltIndex || 0,
+			meters: t.meters || 0,
+			status: t.status,
+			routeSource: t.routeSource,
+			createdAt: t.createdAt
+		}));
+
+		return {
+			routeTripsTotal: total,
+			routeTripsCompleted: completed,
+			routeCompletionRate: total ? Math.round((completed / total) * 1000) / 10 : 0,
+			avgRouteMeters: total ? Math.round(metersSum / total) : 0,
+			topDestinations,
+			routeAltUsage,
+			routeSources,
+			recentRouteTrips
+		};
+	} catch (err) {
+		log.warn('getRouteTripAnalytics failed', { err });
+		return emptyRouteTripAnalytics();
 	}
 }

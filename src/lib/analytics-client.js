@@ -149,3 +149,52 @@ export async function submitAnalyticsFeedback({ rating, comment }) {
 	if (!res.ok) throw new Error('Feedback failed');
 	return res.json();
 }
+
+/**
+ * Record navigation trip events for route-optimization analytics.
+ * @param {{
+ *   tripId: string,
+ *   event: 'start'|'select'|'complete'|'cancel',
+ *   destinationName?: string,
+ *   start?: number[],
+ *   end?: number[],
+ *   routeSource?: string,
+ *   altCount?: number,
+ *   selectedAltIndex?: number,
+ *   routeLabel?: string,
+ *   meters?: number,
+ *   etaMinutes?: number,
+ *   classesUsed?: string[]
+ * }} payload
+ */
+export async function trackRouteTrip(payload) {
+	if (typeof window === 'undefined') return;
+	const deviceId = getOrCreateDeviceId();
+	const sessionId = getOrCreateSessionId();
+	if (!deviceId || !payload?.tripId) return;
+
+	const body = JSON.stringify({
+		...payload,
+		deviceId,
+		sessionId
+	});
+
+	try {
+		if (payload.event === 'cancel' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+			navigator.sendBeacon('/api/analytics/routes', new Blob([body], { type: 'application/json' }));
+			return;
+		}
+		await fetch('/api/analytics/routes', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body,
+			keepalive: true
+		});
+	} catch {
+		/* non-fatal */
+	}
+}
+
+export function createRouteTripId() {
+	return `rt_${uuid()}`;
+}

@@ -31,6 +31,14 @@ export async function GET({ cookies }) {
 				avgSessionMinutes: 0,
 				avgDailyMinutesPerDevice: 0,
 				recentFeedback: [],
+				routeTripsTotal: 0,
+				routeTripsCompleted: 0,
+				routeCompletionRate: 0,
+				avgRouteMeters: 0,
+				topDestinations: [],
+				routeAltUsage: [],
+				routeSources: [],
+				recentRouteTrips: [],
 				warning: 'Analytics temporarily unavailable'
 			},
 			{ status: 200 }
