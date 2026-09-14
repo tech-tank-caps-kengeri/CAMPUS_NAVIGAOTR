@@ -125,9 +125,12 @@
 	let blockForm = {
 		type: 'road',
 		targetId: '',
+		label: '',
 		reason: '',
 		until: '',
-		active: true
+		active: true,
+		geometry: null,
+		radiusMeters: 25
 	};
 
 	// Users State
@@ -456,14 +459,43 @@
 		}
 	}
 
+	function emptyBlockForm() {
+		return {
+			type: 'road',
+			targetId: '',
+			label: '',
+			reason: '',
+			until: '',
+			active: true,
+			geometry: null,
+			radiusMeters: 25
+		};
+	}
+
 	function showAddBlock() {
-		blockForm = { type: 'road', targetId: '', reason: '', until: '', active: true };
+		blockForm = emptyBlockForm();
 		showBlockForm = true;
 	}
 
 	function resetBlockForm() {
 		showBlockForm = false;
-		blockForm = { type: 'road', targetId: '', reason: '', until: '', active: true };
+		blockForm = emptyBlockForm();
+	}
+
+	function setBlockType(type) {
+		blockForm = {
+			...emptyBlockForm(),
+			type,
+			reason: blockForm.reason,
+			until: blockForm.until
+		};
+	}
+
+	function onPreviewGeometry(e) {
+		blockForm.geometry = e.detail?.geometry || null;
+		if (e.detail?.radiusMeters != null) {
+			blockForm.radiusMeters = e.detail.radiusMeters;
+		}
 	}
 
 	$: blockTargetOptions =
@@ -481,12 +513,14 @@
 						group: p.group,
 						rawLabel: p.label
 					}))
-				: blockableEntrances.map((e) => ({
-						id: e.id,
-						label: e.label,
-						group: e.place || 'Entrances',
-						rawLabel: e.label
-					}));
+				: blockForm.type === 'entrance'
+					? blockableEntrances.map((e) => ({
+							id: e.id,
+							label: e.label,
+							group: e.place || 'Entrances',
+							rawLabel: e.label
+						}))
+					: [];
 
 	$: roadGroups = (() => {
 		const map = new Map();
@@ -508,9 +542,24 @@
 
 	$: listPreviewBlock = routeBlocks.find((b) => b.id === listPreviewBlockId) || null;
 	$: listPreviewPayload = listPreviewBlock
-		? getBlockPreview(listPreviewBlock.type, listPreviewBlock.targetId)
+		? getBlockPreview(listPreviewBlock.type, listPreviewBlock.targetId, {
+				geometry: listPreviewBlock.geometry,
+				radiusMeters: listPreviewBlock.radiusMeters,
+				label: listPreviewBlock.label
+			})
 		: null;
-	$: selectedPreview = getBlockPreview(blockForm.type, blockForm.targetId);
+	$: selectedPreview = getBlockPreview(blockForm.type, blockForm.targetId, {
+		geometry: blockForm.geometry,
+		radiusMeters: blockForm.radiusMeters,
+		label: blockForm.label
+	});
+
+	$: blockFormReady =
+		blockForm.type === 'custom'
+			? !!blockForm.geometry?.coordinates
+			: blockForm.type === 'area'
+				? !!blockForm.geometry?.coordinates
+				: !!blockForm.targetId;
 
 	function selectBlockTarget(type, targetId) {
 		blockForm.type = type;
@@ -519,22 +568,35 @@
 
 	async function handleBlockSubmit(e) {
 		e.preventDefault();
-		if (!blockForm.targetId) {
-			alert('Select a road, entrance, or building to block');
+		if (!blockFormReady) {
+			alert(
+				blockForm.type === 'custom'
+					? 'Click the map to place a construction pin'
+					: blockForm.type === 'area'
+						? 'Draw an area on the map (at least 3 corners)'
+						: 'Select a road, entrance, or building to block'
+			);
 			return;
 		}
 		const selected = blockTargetOptions.find((o) => o.id === blockForm.targetId);
+		const label =
+			blockForm.type === 'custom' || blockForm.type === 'area'
+				? blockForm.label ||
+					(blockForm.type === 'area' ? 'Construction area' : 'Construction spot')
+				: selected?.label || blockForm.targetId;
 		try {
 			const res = await fetch('/api/route-blocks', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					type: blockForm.type,
-					targetId: blockForm.targetId,
-					label: selected?.label || blockForm.targetId,
+					targetId: blockForm.targetId || undefined,
+					label,
 					reason: blockForm.reason,
 					until: blockForm.until || null,
-					active: blockForm.active
+					active: blockForm.active,
+					geometry: blockForm.geometry || undefined,
+					radiusMeters: blockForm.type === 'custom' ? blockForm.radiusMeters : undefined
 				})
 			});
 			if (res.ok) {
@@ -546,7 +608,7 @@
 				}
 			} else {
 				const err = await res.json();
-				alert(err.error || 'Failed to create block');
+				alert(err.errors?.join('\n') || err.error || 'Failed to create block');
 			}
 		} catch (err) {
 			console.error(err);
@@ -1432,8 +1494,9 @@
 						blocks apply on the map within ~30 seconds.
 					{:else}
 						Blocked roads are removed from outdoor walking routes. Blocked entrances force the other
-						door. Blocked buildings disable navigation to that block and its rooms. Event-contact
-						requests need Super Admin approval before they apply.
+						door. Blocked buildings disable navigation to that block and its rooms. Use
+						<strong>Custom spot</strong> or <strong>Area</strong> to fence a construction site by
+						clicking the map. Event-contact requests need Super Admin approval before they apply.
 					{/if}
 				</p>
 
@@ -1453,10 +1516,7 @@
 											type="button"
 											class="type-chip"
 											class:active={blockForm.type === 'road'}
-											on:click={() => {
-												blockForm.type = 'road';
-												blockForm.targetId = '';
-											}}
+											on:click={() => setBlockType('road')}
 										>
 											🛣 Road / walkway
 										</button>
@@ -1464,10 +1524,7 @@
 											type="button"
 											class="type-chip"
 											class:active={blockForm.type === 'entrance'}
-											on:click={() => {
-												blockForm.type = 'entrance';
-												blockForm.targetId = '';
-											}}
+											on:click={() => setBlockType('entrance')}
 										>
 											🚪 Entrance
 										</button>
@@ -1475,12 +1532,25 @@
 											type="button"
 											class="type-chip"
 											class:active={blockForm.type === 'place'}
-											on:click={() => {
-												blockForm.type = 'place';
-												blockForm.targetId = '';
-											}}
+											on:click={() => setBlockType('place')}
 										>
 											🏢 Building / block
+										</button>
+										<button
+											type="button"
+											class="type-chip"
+											class:active={blockForm.type === 'custom'}
+											on:click={() => setBlockType('custom')}
+										>
+											📍 Custom spot
+										</button>
+										<button
+											type="button"
+											class="type-chip"
+											class:active={blockForm.type === 'area'}
+											on:click={() => setBlockType('area')}
+										>
+											🟥 Area
 										</button>
 									</div>
 								</div>
@@ -1538,7 +1608,7 @@
 											</p>
 										{/if}
 									</div>
-								{:else}
+								{:else if blockForm.type === 'entrance'}
 									<div class="form-group">
 										<label for="blockTargetEntrance">Choose an entrance</label>
 										<select
@@ -1557,6 +1627,44 @@
 												Map highlights the door in red. Green markers = still open.
 											</p>
 										{/if}
+									</div>
+								{:else if blockForm.type === 'custom'}
+									<div class="form-group">
+										<label for="blockCustomLabel">Label</label>
+										<input
+											id="blockCustomLabel"
+											type="text"
+											bind:value={blockForm.label}
+											placeholder="e.g. Digging near Devdan north path"
+										/>
+										<p class="picker-hint">
+											Click the preview map to drop a pin. Adjust radius to cover the worksite.
+										</p>
+									</div>
+									<div class="form-group">
+										<label for="blockRadius">Radius ({blockForm.radiusMeters} m)</label>
+										<input
+											id="blockRadius"
+											type="range"
+											min="10"
+											max="80"
+											step="5"
+											bind:value={blockForm.radiusMeters}
+										/>
+									</div>
+								{:else}
+									<div class="form-group">
+										<label for="blockAreaLabel">Label</label>
+										<input
+											id="blockAreaLabel"
+											type="text"
+											bind:value={blockForm.label}
+											placeholder="e.g. Construction cordon — Block 4 plaza"
+										/>
+						<p class="picker-hint">
+							Click the map to add corners (3+), then drag the red handles to adjust. Only the path
+							sections inside the area are blocked.
+						</p>
 									</div>
 								{/if}
 
@@ -1588,14 +1696,24 @@
 									<button type="button" class="btn btn-secondary" on:click={resetBlockForm}
 										>Cancel</button
 									>
-									<button type="submit" class="btn btn-primary" disabled={!blockForm.targetId}>
+									<button type="submit" class="btn btn-primary" disabled={!blockFormReady}>
 										Save block
 									</button>
 								</div>
 							</form>
 
 							<div class="block-preview-pane">
-								<RouteBlockPreview type={blockForm.type} targetId={blockForm.targetId} />
+								{#key blockForm.type}
+									<RouteBlockPreview
+										type={blockForm.type}
+										targetId={blockForm.targetId}
+										geometry={blockForm.geometry}
+										radiusMeters={Number(blockForm.radiusMeters) || 25}
+										label={blockForm.label}
+										interactiveDraw={blockForm.type === 'custom' || blockForm.type === 'area'}
+										on:geometry={onPreviewGeometry}
+									/>
+								{/key}
 							</div>
 						</div>
 					</div>
@@ -1608,13 +1726,20 @@
 						<h2>Active & scheduled blocks ({routeBlocks.length})</h2>
 						{#if routeBlocks.length === 0}
 							<div class="empty-state">
-								<p>No roads, entrances, or buildings blocked. All outdoor paths are open.</p>
+								<p>
+									No roads, entrances, buildings, custom spots, or areas blocked. All outdoor paths
+									are open.
+								</p>
 							</div>
 						{:else}
 							<div class="blocks-with-preview">
 								<div class="events-grid blocks-grid">
 									{#each routeBlocks as block}
-										{@const cardPreview = getBlockPreview(block.type, block.targetId)}
+										{@const cardPreview = getBlockPreview(block.type, block.targetId, {
+											geometry: block.geometry,
+											radiusMeters: block.radiusMeters,
+											label: block.label
+										})}
 										<div
 											class="event-card block-card"
 											class:block-inactive={block.active === false}
@@ -1632,7 +1757,15 @@
 										>
 											<div class="event-header">
 												<h3>
-													{block.type === 'road' ? '🛣' : block.type === 'place' ? '🏢' : '🚪'}
+													{block.type === 'road'
+														? '🛣'
+														: block.type === 'place'
+															? '🏢'
+															: block.type === 'custom'
+																? '📍'
+																: block.type === 'area'
+																	? '🟥'
+																	: '🚪'}
 													{block.label || block.targetId}
 													{#if block.status === 'pending'}
 														<span class="status-pill">Pending approval</span>
@@ -1718,6 +1851,9 @@
 										<RouteBlockPreview
 											type={listPreviewBlock.type}
 											targetId={listPreviewBlock.targetId}
+											geometry={listPreviewBlock.geometry}
+											radiusMeters={listPreviewBlock.radiusMeters || 25}
+											label={listPreviewBlock.label || ''}
 										/>
 									</div>
 								{/if}

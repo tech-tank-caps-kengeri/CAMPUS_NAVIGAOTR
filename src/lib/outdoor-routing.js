@@ -39,6 +39,7 @@ export function undirectedEdgeKey(a, b) {
  * @param {{
  *   blockedWalkwayIndices?: number[],
  *   blockedCoordKeys?: string[],
+ *   blockedEdgeKeys?: string[],
  *   edgePenalties?: Record<string, number>,
  *   classMultipliers?: Record<string, number>
  * }} [options]
@@ -46,6 +47,7 @@ export function undirectedEdgeKey(a, b) {
 export function buildOutdoorGraph(walkways = OUTDOOR_WALKWAYS, options = {}) {
 	const blockedIndices = new Set(options.blockedWalkwayIndices || []);
 	const blockedCoordKeys = new Set(options.blockedCoordKeys || []);
+	const blockedEdgeKeys = new Set(options.blockedEdgeKeys || []);
 	const edgePenalties = options.edgePenalties || {};
 	const classMultipliers = options.classMultipliers || null;
 
@@ -66,10 +68,11 @@ export function buildOutdoorGraph(walkways = OUTDOOR_WALKWAYS, options = {}) {
 		const kb = ensure(b);
 		if (ka === kb) return;
 		if (blockedCoordKeys.has(ka) || blockedCoordKeys.has(kb)) return;
+		const edgeId = undirectedEdgeKey(ka, kb);
+		if (blockedEdgeKeys.has(edgeId)) return;
 		const meters = getDistance(a, b);
 		if (meters <= 0) return;
 		if ((graph[ka].edges || []).some((e) => e.key === kb)) return;
-		const edgeId = undirectedEdgeKey(ka, kb);
 		const penalty = edgePenalties[edgeId] || 1;
 		const dist = meters * multiplierFor(walkwayClass) * penalty;
 		graph[ka].edges.push({ key: kb, dist, meters, walkwayClass });
