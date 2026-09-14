@@ -5,6 +5,12 @@
 
 import { MAIN_ENTRANCES, MULTI_ENTRANCES } from './main-entrances.js';
 import { OUTDOOR_WALKWAYS } from './outdoor-walkways-data.js';
+	import {
+	walkwayEdgesNearPoint,
+	walkwayEdgesIntersectingPolygon,
+	circlePolygon,
+	normalizePolygonRing
+} from './route-block-geometry.js';
 
 /** @typedef {{ id: string, label: string, group: string, walkwayIndices: number[] }} BlockableRoad */
 /** @typedef {{ id: string, label: string, place: string, entranceId?: string, coords: [number, number] }} BlockableEntrance */
@@ -252,7 +258,51 @@ export function getRoadLineStrings(roadId) {
 }
 
 /** Preview payload for admin UI map. */
-export function getBlockPreview(type, targetId) {
+export function getBlockPreview(type, targetId, extras = {}) {
+	if (type === 'custom') {
+		const point = extras.geometry?.coordinates || extras.point;
+		if (!Array.isArray(point) || point.length < 2) return null;
+		const radius = Math.max(5, Number(extras.radiusMeters) || 25);
+		const { segments } = walkwayEdgesNearPoint(point, radius);
+		const lines = segments;
+		const circle = circlePolygon(point, radius);
+		const flat = [...lines.flat(), ...(circle || [])];
+		return {
+			kind: 'custom',
+			id: targetId || 'custom',
+			label: extras.label || 'Custom construction spot',
+			group: 'Custom',
+			description: `Blocks path sections within ~${radius} m of the pin (${lines.length} section${lines.length === 1 ? '' : 's'}).`,
+			point,
+			radiusMeters: radius,
+			circle,
+			lines,
+			center: point,
+			bounds: boundsOfCoords(flat.length ? flat : [point], 0.00055)
+		};
+	}
+	if (type === 'area') {
+		const ring =
+			extras.geometry?.type === 'Polygon'
+				? normalizePolygonRing(extras.geometry.coordinates?.[0] || extras.geometry.coordinates)
+				: normalizePolygonRing(extras.ring || extras.geometry?.coordinates);
+		if (!ring) return null;
+		const { segments } = walkwayEdgesIntersectingPolygon(ring);
+		const lines = segments;
+		const flat = [...ring, ...lines.flat()];
+		return {
+			kind: 'area',
+			id: targetId || 'area',
+			label: extras.label || 'Construction area',
+			group: 'Custom',
+			description: `Closes path sections that enter this area (${lines.length} section${lines.length === 1 ? '' : 's'} — not whole roads).`,
+			ring,
+			lines,
+			center: centroidOfCoords(ring),
+			bounds: boundsOfCoords(flat, 0.00045)
+		};
+	}
+
 	if (!targetId) return null;
 	if (type === 'road') {
 		const road = getRoadById(targetId);
@@ -352,12 +402,17 @@ function boundsOfCoords(coords, pad = 0.00035) {
 
 /**
  * Resolve active blocks into walkway indices + blocked entrance keys.
- * @param {Array<{ type: string, targetId: string, active?: boolean, until?: string|null }>} blocks
+ * @param {Array<{ type: string, targetId: string, active?: boolean, until?: string|null, geometry?: object, radiusMeters?: number }>} blocks
  */
 export function resolveActiveBlocks(blocks, todayIso = new Date().toISOString().split('T')[0]) {
 	const walkwayIndexSet = new Set();
+	const edgeKeySet = new Set();
+	/** @type {number[][][]} */
+	const blockedSegments = [];
 	const blockedEntranceIds = new Set();
 	const blockedPlaces = new Set();
+	/** @type {object[]} */
+	const customGeometries = [];
 
 	for (const b of blocks || []) {
 		if (b.active === false) continue;
@@ -381,12 +436,41 @@ export function resolveActiveBlocks(blocks, todayIso = new Date().toISOString().
 					}
 				}
 			}
+		} else if (b.type === 'custom') {
+			const point = b.geometry?.coordinates;
+			if (Array.isArray(point) && point.length >= 2) {
+				const radius = Math.max(5, Number(b.radiusMeters) || 25);
+				const { edgeKeys, segments } = walkwayEdgesNearPoint(point, radius);
+				edgeKeys.forEach((k) => edgeKeySet.add(k));
+				blockedSegments.push(...segments);
+				customGeometries.push({
+					kind: 'custom',
+					point,
+					radiusMeters: radius,
+					label: b.label,
+					segments
+				});
+			}
+		} else if (b.type === 'area') {
+			const ring =
+				b.geometry?.type === 'Polygon'
+					? normalizePolygonRing(b.geometry.coordinates?.[0] || b.geometry.coordinates)
+					: normalizePolygonRing(b.geometry?.coordinates);
+			if (ring) {
+				const { edgeKeys, segments } = walkwayEdgesIntersectingPolygon(ring);
+				edgeKeys.forEach((k) => edgeKeySet.add(k));
+				blockedSegments.push(...segments);
+				customGeometries.push({ kind: 'area', ring, label: b.label, segments });
+			}
 		}
 	}
 
 	return {
 		blockedWalkwayIndices: [...walkwayIndexSet].sort((a, b) => a - b),
+		blockedEdgeKeys: [...edgeKeySet],
+		blockedSegments,
 		blockedEntranceIds: [...blockedEntranceIds],
-		blockedPlaces: [...blockedPlaces]
+		blockedPlaces: [...blockedPlaces],
+		customGeometries
 	};
 }

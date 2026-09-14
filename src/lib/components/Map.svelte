@@ -18,6 +18,7 @@
 	import { findOutdoorRoute, findOutdoorRouteAlternatives, findOutdoorRouteDetail, keyForCoord } from '$lib/outdoor-routing.js';
 	import { OUTDOOR_WALKWAYS } from '$lib/outdoor-walkways-data.js';
 	import { resolveActiveBlocks, getEntranceById, getBlockPreview, getPlaceById, isDestinationBlockedByPlaces } from '$lib/route-blocks-catalog.js';
+	import { circlePolygon } from '$lib/route-block-geometry.js';
 	import { trackRouteTrip, createRouteTripId } from '$lib/analytics-client.js';
 
 	const dispatch = createEventDispatcher();
@@ -160,7 +161,14 @@
 	let tripStartLogged = false;
 	let tripCompleted = false;
 	/** @type {{ blockedWalkwayIndices: number[], blockedEntranceIds: string[], blockedPlaces: string[] }} */
-	let routeBlockState = { blockedWalkwayIndices: [], blockedEntranceIds: [], blockedPlaces: [] };
+	let routeBlockState = {
+		blockedWalkwayIndices: [],
+		blockedEdgeKeys: [],
+		blockedSegments: [],
+		blockedEntranceIds: [],
+		blockedPlaces: [],
+		customGeometries: []
+	};
 	let routeBlocksLoaded = false;
 	/** @type {Array<{ id?: string, type: string, targetId: string, label?: string, reason?: string, active?: boolean, until?: string|null }>} */
 	let activeRouteBlocksList = [];
@@ -318,6 +326,7 @@
 		}
 		return {
 			blockedWalkwayIndices: routeBlockState.blockedWalkwayIndices || [],
+			blockedEdgeKeys: routeBlockState.blockedEdgeKeys || [],
 			blockedCoordKeys
 		};
 	}
@@ -387,6 +396,14 @@
 				geometry: { type: 'LineString', coordinates: line }
 			});
 		}
+		for (const seg of routeBlockState.blockedSegments || []) {
+			if (!seg || seg.length < 2) continue;
+			features.push({
+				type: 'Feature',
+				properties: { kind: 'partial' },
+				geometry: { type: 'LineString', coordinates: seg }
+			});
+		}
 		for (const id of routeBlockState.blockedEntranceIds || []) {
 			const ent = getEntranceById(id);
 			if (!ent?.coords) continue;
@@ -396,6 +413,29 @@
 				geometry: { type: 'Point', coordinates: ent.coords }
 			});
 		}
+		for (const g of routeBlockState.customGeometries || []) {
+			if (g.kind === 'custom' && g.point) {
+				const circle = circlePolygon(g.point, g.radiusMeters || 25);
+				if (circle) {
+					features.push({
+						type: 'Feature',
+						properties: { kind: 'custom-zone' },
+						geometry: { type: 'Polygon', coordinates: [circle] }
+					});
+				}
+				features.push({
+					type: 'Feature',
+					properties: { kind: 'custom' },
+					geometry: { type: 'Point', coordinates: g.point }
+				});
+			} else if (g.kind === 'area' && g.ring) {
+				features.push({
+					type: 'Feature',
+					properties: { kind: 'area' },
+					geometry: { type: 'Polygon', coordinates: [g.ring] }
+				});
+			}
+		}
 
 		const data = { type: 'FeatureCollection', features };
 		if (map.getSource('campus-blocked')) {
@@ -404,6 +444,27 @@
 		}
 
 		map.addSource('campus-blocked', { type: 'geojson', data });
+		map.addLayer({
+			id: 'campus-blocked-fill',
+			type: 'fill',
+			source: 'campus-blocked',
+			filter: ['==', ['geometry-type'], 'Polygon'],
+			paint: {
+				'fill-color': '#ef4444',
+				'fill-opacity': 0.2
+			}
+		});
+		map.addLayer({
+			id: 'campus-blocked-outline',
+			type: 'line',
+			source: 'campus-blocked',
+			filter: ['==', ['geometry-type'], 'Polygon'],
+			paint: {
+				'line-color': '#dc2626',
+				'line-width': 2,
+				'line-opacity': 0.85
+			}
+		});
 		map.addLayer({
 			id: 'campus-blocked-glow',
 			type: 'line',
