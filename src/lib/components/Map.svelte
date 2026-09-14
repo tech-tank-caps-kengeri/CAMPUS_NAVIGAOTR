@@ -20,6 +20,7 @@
 	import { resolveActiveBlocks, getEntranceById, getBlockPreview, getPlaceById, isDestinationBlockedByPlaces } from '$lib/route-blocks-catalog.js';
 	import { circlePolygon } from '$lib/route-block-geometry.js';
 	import { trackRouteTrip, createRouteTripId } from '$lib/analytics-client.js';
+	import { getEventCoords, getEventVenueName } from '$lib/event-utils.js';
 
 	const dispatch = createEventDispatcher();
 
@@ -151,6 +152,8 @@
 	let threeCustomLayer = null;
 	let threeModelCache = new Map();
 	let eventBanners = [];
+	/** @type {maplibregl.Popup | null} */
+	let activeEventListPopup = null;
 	let activeRouteCoords = [];
 	/** @type {{ coordinates: number[][], meters: number, etaMinutes: number, label: string, classesUsed?: string[] }[]} */
 	let routeAlternatives = [];
@@ -898,12 +901,173 @@
 		while (popups.length) {
 			popups[0].remove();
 		}
+		activeEventListPopup = null;
+	}
+
+	function formatBannerEventDate(dateStr) {
+		if (!dateStr) return '';
+		try {
+			const [year, month, day] = String(dateStr).split('-').map(Number);
+			const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+			return `${day} ${months[month - 1] || ''}`.trim();
+		} catch {
+			return String(dateStr);
+		}
+	}
+
+	function escapeHtml(value) {
+		return String(value ?? '')
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;');
+	}
+
+	/** Pick popup anchor so the panel opens away from the nearest screen edges. */
+	function pickEventListAnchor(lngLat) {
+		if (!map) return 'bottom';
+		const p = map.project(lngLat);
+		const canvas = map.getCanvas();
+		const w = canvas.clientWidth || 1;
+		const h = canvas.clientHeight || 1;
+		const nearTop = p.y < h * 0.36;
+		const nearLeft = p.x < w * 0.28;
+		const nearRight = p.x > w * 0.72;
+		const v = nearTop ? 'top' : 'bottom';
+		if (nearLeft) return `${v}-left`;
+		if (nearRight) return `${v}-right`;
+		return v;
+	}
+
+	/** Pan the map so the open event-list popup stays inside the map viewport. */
+	function keepEventListPopupOnScreen() {
+		if (!map) return;
+		const wrap = document.querySelector('.event-list-popup-wrap');
+		if (!wrap) return;
+		const rect = wrap.getBoundingClientRect();
+		const mapRect = map.getContainer().getBoundingClientRect();
+		const pad = 14;
+		let dx = 0;
+		let dy = 0;
+		if (rect.left < mapRect.left + pad) dx = mapRect.left + pad - rect.left;
+		if (rect.right > mapRect.right - pad) dx = mapRect.right - pad - rect.right;
+		if (rect.top < mapRect.top + pad) dy = mapRect.top + pad - rect.top;
+		if (rect.bottom > mapRect.bottom - pad) dy = mapRect.bottom - pad - rect.bottom;
+		if (dx !== 0 || dy !== 0) {
+			// Popup is geo-anchored: pan map opposite to the overflow so it slides into view
+			map.panBy([-dx, -dy], { duration: 260 });
+		}
+	}
+
+	/** Show every event at this pin; each row can start directions. */
+	function openEventListPopup(coords, locationName, groupEvents) {
+		if (!map || !coords || !groupEvents?.length) return;
+
+		if (activeEventListPopup) {
+			activeEventListPopup.remove();
+			activeEventListPopup = null;
+		}
+
+		const place = locationName || 'Events here';
+		const rows = groupEvents
+			.map((ev, i) => {
+				const title = escapeHtml(ev.title || 'Event');
+				const meta = escapeHtml(
+					[formatBannerEventDate(ev.date), getEventVenueName(ev)].filter(Boolean).join(' · ')
+				);
+				const domain = escapeHtml(ev.domain || '📅');
+				return `
+					<button type="button" class="event-list-item" data-event-idx="${i}">
+						<span class="event-list-domain">${domain}</span>
+						<span class="event-list-copy">
+							<span class="event-list-title">${title}</span>
+							<span class="event-list-meta">${meta}</span>
+						</span>
+						<span class="event-list-go">Go</span>
+					</button>
+				`;
+			})
+			.join('');
+
+		const html = `
+			<div class="event-list-popup">
+				<div class="event-list-head">
+					<strong>${escapeHtml(place)}</strong>
+					<span>${groupEvents.length} event${groupEvents.length === 1 ? '' : 's'}</span>
+				</div>
+				<div class="event-list-body">${rows}</div>
+			</div>
+		`;
+
+		const anchor = pickEventListAnchor(coords);
+		const offset =
+			anchor.startsWith('top') ? 14 : anchor.startsWith('bottom') ? 16 : 14;
+		const maxW = Math.min(300, Math.max(200, (map.getContainer().clientWidth || 320) - 28));
+
+		activeEventListPopup = new maplibregl.Popup({
+			offset,
+			anchor,
+			maxWidth: `${maxW}px`,
+			className: 'event-list-popup-wrap',
+			closeButton: true,
+			closeOnClick: true,
+			focusAfterOpen: false
+		})
+			.setLngLat(coords)
+			.setHTML(html)
+			.addTo(map);
+
+		const bindRows = () => {
+			const root = document.querySelector('.event-list-popup-wrap .event-list-popup');
+			if (!root) return;
+			root.querySelectorAll('[data-event-idx]').forEach((btn) => {
+				btn.addEventListener('click', (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					const idx = Number(btn.getAttribute('data-event-idx'));
+					const ev = groupEvents[idx];
+					if (!ev) return;
+					const eventCoords = getEventCoords(ev) || coords;
+					if (!eventCoords) return;
+					activeEventListPopup?.remove();
+					activeEventListPopup = null;
+					dispatch('selectEvent', {
+						coordinates: eventCoords,
+						venue: getEventVenueName(ev) || locationName,
+						title: ev.title || 'Event'
+					});
+				});
+			});
+			keepEventListPopupOnScreen();
+			// Second pass after layout/scroll settles
+			requestAnimationFrame(() => keepEventListPopupOnScreen());
+		};
+
+		activeEventListPopup.once('open', bindRows);
+		setTimeout(bindRows, 40);
 	}
 
 	function setEventBannersVisible(visible) {
 		for (const marker of eventBanners) {
 			const el = marker?.getElement?.();
 			if (el) el.style.display = visible ? '' : 'none';
+		}
+	}
+
+	function bannerZoomTier(zoom) {
+		if (zoom < 18) return 'event-banner-far';
+		if (zoom < 19.2) return 'event-banner-mid';
+		return 'event-banner-near';
+	}
+
+	function syncEventBannerScale() {
+		if (!map) return;
+		const tier = bannerZoomTier(map.getZoom());
+		for (const marker of eventBanners) {
+			const el = marker?.getElement?.();
+			if (!el) continue;
+			el.classList.remove('event-banner-far', 'event-banner-mid', 'event-banner-near');
+			el.classList.add(tier);
 		}
 	}
 
@@ -1754,6 +1918,13 @@
 	async function loadEventBanners() {
 		if (!map) return;
 		try {
+			eventBanners.forEach((m) => m.remove());
+			eventBanners = [];
+			if (activeEventListPopup) {
+				activeEventListPopup.remove();
+				activeEventListPopup = null;
+			}
+
 			const res = await fetch('/api/events');
 			if (!res.ok) return;
 			const events = await res.json();
@@ -1770,11 +1941,7 @@
 			for (const event of events) {
 				if (!event.date || event.date < today || event.date > nearEnd) continue;
 
-				const coords =
-					event.location?.coordinates ||
-					(event.longitude != null && event.latitude != null
-						? [Number(event.longitude), Number(event.latitude)]
-						: null);
+				const coords = getEventCoords(event);
 				if (!coords || coords.length < 2) continue;
 
 				const key = `${coords[1].toFixed(5)},${coords[0].toFixed(5)}`;
@@ -1782,7 +1949,7 @@
 					groups[key] = {
 						coords,
 						events: [],
-						locationName: event.location?.name || ''
+						locationName: getEventVenueName(event)
 					};
 				}
 				groups[key].events.push(event);
@@ -1790,7 +1957,7 @@
 
 			Object.values(groups).forEach(({ coords, events: groupEvents, locationName }) => {
 				const el = document.createElement('div');
-				el.className = 'event-banner-marker';
+				el.className = `event-banner-marker ${bannerZoomTier(map.getZoom())}`;
 
 				const count = groupEvents.length;
 				const first = groupEvents[0];
@@ -1803,9 +1970,7 @@
 				else if (count > 1) domainIcon = '📅';
 
 				let title = first?.title || 'Event';
-				if (title.length > 22) title = `${title.slice(0, 20)}…`;
-				const countHtml =
-					count > 1 ? `<span class="event-banner-count">${count}</span>` : '';
+				if (title.length > 14) title = `${title.slice(0, 12)}…`;
 
 				const safeTitle = String(title)
 					.replace(/&/g, '&amp;')
@@ -1813,17 +1978,15 @@
 					.replace(/"/g, '&quot;');
 
 				el.innerHTML = `
-					<div class="event-banner${count > 1 ? ' event-banner-multi' : ''}">
-						<span class="event-banner-dot"></span>
-						<span class="event-banner-icon">${domainIcon}</span>
+					<div class="event-banner${count > 1 ? ' event-banner-multi' : ''}" title="${safeTitle}${count > 1 ? ` (${count})` : ''}">
+						<span class="event-banner-icon">${count > 1 ? count : domainIcon}</span>
 						<span class="event-banner-title">${safeTitle}</span>
-						${countHtml}
 					</div>
 				`;
 
 				el.addEventListener('click', (e) => {
 					e.stopPropagation();
-					dispatch('selectBuilding', { name: locationName });
+					openEventListPopup(coords, locationName, groupEvents);
 				});
 
 				const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
@@ -1832,6 +1995,13 @@
 
 				eventBanners.push(marker);
 			});
+
+			syncEventBannerScale();
+			if (!map._eventBannerZoomBound) {
+				map.on('zoom', syncEventBannerScale);
+				map.on('zoomend', syncEventBannerScale);
+				map._eventBannerZoomBound = true;
+			}
 		} catch (err) {
 			console.warn('Event banners failed:', err);
 		}
@@ -3189,6 +3359,124 @@
 		font-size: 13px;
 	}
 
+	:global(.event-list-popup-wrap) {
+		z-index: 40;
+		max-width: min(300px, calc(100vw - 28px)) !important;
+	}
+
+	:global(.event-list-popup-wrap .maplibregl-popup-content) {
+		padding: 0;
+		border-radius: 14px;
+		overflow: hidden;
+		box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+		max-width: min(300px, calc(100vw - 28px));
+	}
+
+	:global(.event-list-popup) {
+		min-width: min(220px, calc(100vw - 40px));
+		max-width: min(280px, calc(100vw - 40px));
+		background: #fff;
+		color: #0f172a;
+	}
+
+	:global(.event-list-head) {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 10px 12px 8px;
+		border-bottom: 1px solid #e2e8f0;
+		background: #f8fafc;
+	}
+
+	:global(.event-list-head strong) {
+		font-size: 13px;
+		color: #1e293b;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	:global(.event-list-head span) {
+		font-size: 11px;
+		font-weight: 700;
+		color: #6366f1;
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+
+	:global(.event-list-body) {
+		display: flex;
+		flex-direction: column;
+		max-height: min(34vh, 220px);
+		overflow-y: auto;
+		-webkit-overflow-scrolling: touch;
+		padding: 6px;
+		gap: 4px;
+	}
+
+	:global(.event-list-item) {
+		display: grid;
+		grid-template-columns: auto 1fr auto;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		border: 1px solid transparent;
+		border-radius: 10px;
+		background: #fff;
+		padding: 8px 8px;
+		text-align: left;
+		cursor: pointer;
+		color: inherit;
+		font: inherit;
+	}
+
+	:global(.event-list-item:hover),
+	:global(.event-list-item:active) {
+		background: #eef2ff;
+		border-color: rgba(99, 102, 241, 0.35);
+	}
+
+	:global(.event-list-domain) {
+		font-size: 14px;
+		line-height: 1;
+	}
+
+	:global(.event-list-copy) {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	:global(.event-list-title) {
+		font-size: 12px;
+		font-weight: 700;
+		color: #0f172a;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	:global(.event-list-meta) {
+		font-size: 10px;
+		color: #64748b;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	:global(.event-list-go) {
+		flex-shrink: 0;
+		font-size: 11px;
+		font-weight: 800;
+		color: #fff;
+		background: #4f46e5;
+		border-radius: 8px;
+		padding: 5px 8px;
+	}
+
 	:global(.popup-content) {
 		display: flex;
 		flex-direction: column;
@@ -3204,74 +3492,101 @@
 		pointer-events: auto;
 		cursor: pointer;
 		z-index: 100;
-		transition: transform 0.2s ease;
+		transition: transform 0.12s ease;
 	}
 
 	:global(.event-banner-marker:hover) {
-		transform: scale(1.1);
 		z-index: 200;
+		transform: scale(1.15);
+	}
+
+	/* Default / far: tiny pin — almost no footprint on buildings */
+	:global(.event-banner-far),
+	:global(.event-banner-mid),
+	:global(.event-banner-near) {
+		transform: none;
 	}
 
 	:global(.event-banner) {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		justify-content: center;
+		gap: 0;
+		width: 22px;
+		height: 22px;
+		min-width: 22px;
+		padding: 0;
+		border-radius: 50%;
 		background: linear-gradient(135deg, #7c3aed, #6366f1);
 		color: white;
-		padding: 6px 10px 6px 8px;
-		border-radius: 20px;
-		font-size: 12px;
-		font-weight: 700;
+		font-size: 10px;
+		font-weight: 800;
 		white-space: nowrap;
 		box-shadow:
-			0 4px 16px rgba(124, 58, 237, 0.45),
-			0 0 0 2px rgba(255, 255, 255, 0.15);
-		backdrop-filter: blur(4px);
-		letter-spacing: 0.2px;
+			0 1px 5px rgba(15, 23, 42, 0.35),
+			0 0 0 1.5px rgba(255, 255, 255, 0.9);
+		letter-spacing: 0;
 		position: relative;
-		max-width: 160px;
+		max-width: 22px;
+		line-height: 1;
+		overflow: hidden;
 	}
 
 	:global(.event-banner-multi) {
-		max-width: 148px;
 		background: linear-gradient(135deg, #4f46e5, #0ea5e9);
 	}
 
-	:global(.event-banner-dot) {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: #fbbf24;
-		animation: bannerPulse 1.5s ease-in-out infinite;
-		flex-shrink: 0;
+	:global(.event-banner-title),
+	:global(.event-banner-dot),
+	:global(.event-banner-count) {
+		display: none;
 	}
 
 	:global(.event-banner-icon) {
-		font-size: 14px;
+		font-size: 10px;
+		line-height: 1;
 		flex-shrink: 0;
 	}
 
-	:global(.event-banner-title) {
+	/* Mid zoom: slightly larger dot */
+	:global(.event-banner-mid .event-banner) {
+		width: 24px;
+		height: 24px;
+		min-width: 24px;
+		max-width: 24px;
+	}
+
+	:global(.event-banner-mid .event-banner-icon) {
+		font-size: 11px;
+	}
+
+	/* Very close only: compact chip with short title */
+	:global(.event-banner-near .event-banner) {
+		width: auto;
+		min-width: 0;
+		height: 22px;
+		max-width: 88px;
+		padding: 0 6px 0 5px;
+		gap: 4px;
+		border-radius: 999px;
+		font-size: 10px;
+		justify-content: flex-start;
+		overflow: hidden;
+	}
+
+	:global(.event-banner-near .event-banner-icon) {
+		font-size: 10px;
+	}
+
+	:global(.event-banner-near .event-banner-title) {
+		display: block;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		min-width: 0;
 		flex: 1;
-	}
-
-	:global(.event-banner-count) {
-		flex-shrink: 0;
-		min-width: 22px;
-		height: 20px;
-		padding: 0 6px;
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.95);
-		color: #4338ca;
-		font-size: 11px;
-		font-weight: 800;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		line-height: 1;
+		font-size: 10px;
+		font-weight: 700;
+		max-width: 64px;
 	}
 
 	/* Poster-style banner with image */

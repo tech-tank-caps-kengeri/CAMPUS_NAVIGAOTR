@@ -33,7 +33,11 @@ export const MAIN_ENTRANCES = {
 	'Juice World': [77.439539, 12.862179],
 	KNS: [77.436625, 12.862625],
 	'KNS / Bandstand': [77.436625, 12.862625],
-	Bandstand: [77.4364065, 12.86269],
+	Bandstand: [77.436625, 12.862625],
+	// University exit / entry (user-surveyed)
+	'Main Gate': [77.43491, 12.863846],
+	'University Main Gate': [77.43491, 12.863846],
+	'Campus Main Gate': [77.43491, 12.863846],
 	'Amphitheatre 1': [77.43805, 12.8617],
 	'Amphitheatre 2': [77.438, 12.861088],
 	'Football Ground': [77.43686464882245, 12.861882398890462],
@@ -197,7 +201,13 @@ const ALIASES = {
 	health: 'Health Center',
 	'health center': 'Health Center',
 	electric: 'Electric Lab',
-	'electric lab': 'Electric Lab'
+	'electric lab': 'Electric Lab',
+	'university main gate': 'Main Gate',
+	'campus main gate': 'Main Gate',
+	'main entrance': 'Main Gate',
+	'campus exit': 'Main Gate',
+	exit: 'Main Gate',
+	gate: 'Main Gate'
 };
 
 /**
