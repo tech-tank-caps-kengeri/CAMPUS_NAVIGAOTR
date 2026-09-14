@@ -311,6 +311,16 @@ export const OUTDOOR_WALKWAYS = [
 		[
 			[77.439461, 12.860514],
 			[77.439869, 12.860547]
+		],
+		// University Main Gate (exit / entry) ↔ west campus walkway network
+		[
+			[77.43491, 12.863846],
+			[77.43545, 12.86335],
+			[77.436153, 12.862577]
+		],
+		[
+			[77.43491, 12.863846],
+			[77.436625, 12.862625]
 		]
 	];
 
@@ -376,7 +386,9 @@ export const WALKWAY_CLASSES = [
 	'access', // 52 Block 5 stub
 	'service', // 53 Laundry long east connector
 	'access', // 54 Laundry
-	'access' // 55 Devdan → laundry spine
+	'access', // 55 Devdan → laundry spine
+	'main', // 56 Main Gate ↔ west loop
+	'main' // 57 Main Gate ↔ KNS / Bandstand
 ];
 
 /** @type {Record<WalkwayClass, number>} */

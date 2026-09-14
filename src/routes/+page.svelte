@@ -393,7 +393,17 @@
 				}
 			}
 
-			searchableItems = [...geojsonItems, ...subVenueItems, ...eventItems];
+			searchableItems = [
+				{
+					name: 'Main Gate',
+					type: 'building',
+					coordinates: MAIN_ENTRANCES['Main Gate'],
+					parentBlock: null
+				},
+				...geojsonItems,
+				...subVenueItems,
+				...eventItems
+			];
 			setTimeout(parseUrlParams, 300);
 			if (typeof window !== 'undefined') {
 				const versionSeen = localStorage.getItem('cn_version_seen');
@@ -434,18 +444,13 @@
 
 		if (item.type === 'event') {
 			const venueName = item.parentBlock || getEventVenueName(item.event) || item.name;
-			if (mapComponent && mapComponent.focusOnLocation) {
-				mapComponent.focusOnLocation(item.coordinates, venueName);
-			} else if (mapComponent && mapComponent.navigateTo) {
-				mapComponent.navigateTo(item.coordinates, venueName);
-			}
-			const isAllowed = allowedBlocks.some((b) => b.toLowerCase() === venueName.toLowerCase());
-			if (isAllowed) {
-				openSubVenuePopup(venueName, getSubVenues(venueName));
-			} else {
-				showSubVenuePopup = false;
-				highlightedVenue = '';
-			}
+			handleSelectEvent({
+				detail: {
+					coordinates: item.coordinates,
+					venue: venueName,
+					title: item.event?.title || item.name
+				}
+			});
 			return;
 		}
 
@@ -527,13 +532,20 @@
 		}
 	}
 
-	function handleSelectEvent(event) {
-		const { coordinates, venue, title } = event.detail;
+	function handleSelectEvent(eventOrPayload) {
+		const payload = eventOrPayload?.detail ?? eventOrPayload;
+		const { coordinates, venue, title } = payload || {};
 		if (!mapComponent || !coordinates) return;
-		const displayName = venue || title || 'Event';
-		currentDestinationName = displayName;
-		const resolved = resolveMainEntrance(displayName, coordinates) || coordinates;
-		mapComponent.navigateTo(resolved, displayName);
+		const label = title || venue || 'Event';
+		currentDestinationName = label;
+		// Prefer the event pin; fall back to the building's main entrance if needed
+		const resolved =
+			(Array.isArray(coordinates) && coordinates.length >= 2 ? coordinates : null) ||
+			resolveMainEntrance(venue) ||
+			resolveMainEntrance(selectedBlockName);
+		if (!resolved) return;
+		closeSubVenuePopup();
+		mapComponent.navigateTo(resolved, label);
 	}
 </script>
 
@@ -583,6 +595,7 @@
 		bind:campusBlockSummaries
 		bind:routePickerOpen
 		on:selectBuilding={handleBlockSelection}
+		on:selectEvent={handleSelectEvent}
 		on:navigationStart={handleNavigationStart}
 		on:navigationEnd={handleNavigationEnd}
 		on:arrival={handleArrival}
@@ -616,7 +629,9 @@
 		subVenues={currentSubVenues}
 		{highlightedVenue}
 		onClose={closeSubVenuePopup}
+		onSelectEvent={handleSelectEvent}
 		on:selectVenue={(e) => handleSelectVenue(e.detail)}
+		on:selectEvent={handleSelectEvent}
 		on:exploreIndoors={(e) => {
 			const building = e.detail.building;
 			closeSubVenuePopup();

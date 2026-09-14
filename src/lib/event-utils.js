@@ -46,8 +46,24 @@ export function getEventCoords(event) {
 	if (Array.isArray(event?.location?.coordinates) && event.location.coordinates.length >= 2) {
 		return [Number(event.location.coordinates[0]), Number(event.location.coordinates[1])];
 	}
+	if (
+		event?.location?.coordinates &&
+		typeof event.location.coordinates === 'object' &&
+		!Array.isArray(event.location.coordinates)
+	) {
+		const c = event.location.coordinates;
+		const lng = c.lng ?? c.lon ?? c.longitude;
+		const lat = c.lat ?? c.latitude;
+		if (lng != null && lat != null) return [Number(lng), Number(lat)];
+	}
 	if (event?.longitude != null && event?.latitude != null) {
 		return [Number(event.longitude), Number(event.latitude)];
+	}
+	if (event?.lng != null && event?.lat != null) {
+		return [Number(event.lng), Number(event.lat)];
+	}
+	if (Array.isArray(event?.coordinates) && event.coordinates.length >= 2) {
+		return [Number(event.coordinates[0]), Number(event.coordinates[1])];
 	}
 	return null;
 }

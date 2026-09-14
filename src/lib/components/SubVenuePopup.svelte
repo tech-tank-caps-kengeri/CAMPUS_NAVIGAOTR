@@ -2,7 +2,8 @@
 	import { onMount, createEventDispatcher } from 'svelte';
 	import { fade, slide } from 'svelte/transition';
 	import { BUILDING_FLOORS } from '$lib/indoor-data.js';
-	import { isNearFutureEvent } from '$lib/event-utils.js';
+	import { isNearFutureEvent, getEventCoords, getEventVenueName } from '$lib/event-utils.js';
+	import { resolveMainEntrance } from '$lib/main-entrances.js';
 	import EventPocCall from '$lib/components/EventPocCall.svelte';
 
 	const dispatch = createEventDispatcher();
@@ -12,6 +13,8 @@
 	export let visible = false;
 	export let highlightedVenue = '';
 	export let onClose = () => {};
+	/** Direct callback (Svelte 5–friendly) — same payload as selectEvent */
+	export let onSelectEvent = null;
 
 	let events = [];
 	let cachedImageUrls = {};
@@ -283,14 +286,14 @@
 		return venueDetails[key] || null;
 	}
 
-	// Track expanded floors (Default all expanded)
+	// Floors collapsed by default so the building popup stays compact
 	let expandedFloors = {
-		'Ground Floor': true,
-		'First Floor': true,
-		'Second Floor': true,
-		'Third Floor': true,
-		'Fourth Floor': true,
-		'Fifth Floor': true
+		'Ground Floor': false,
+		'First Floor': false,
+		'Second Floor': false,
+		'Third Floor': false,
+		'Fourth Floor': false,
+		'Fifth Floor': false
 	};
 
 	function toggleFloor(floor) {
@@ -300,6 +303,29 @@
 
 	function handleSelectVenue(venue) {
 		dispatch('selectVenue', venue);
+	}
+
+	function resolveEventNavCoords(event) {
+		return (
+			getEventCoords(event) ||
+			resolveMainEntrance(getEventVenueName(event)) ||
+			resolveMainEntrance(blockName)
+		);
+	}
+
+	function handleEventNavigate(event) {
+		const coords = resolveEventNavCoords(event);
+		if (!coords) {
+			console.warn('Event has no navigable coordinates:', event?.title || event);
+			return;
+		}
+		const payload = {
+			coordinates: coords,
+			venue: getEventVenueName(event) || blockName,
+			title: event?.title || 'Event'
+		};
+		dispatch('selectEvent', payload);
+		if (typeof onSelectEvent === 'function') onSelectEvent(payload);
 	}
 
 	$: floors = blockFloors[blockName] || null;
@@ -352,6 +378,14 @@
 											<div class="event-poster-venueinfo">{event.venueinfo}</div>
 										{/if}
 									</div>
+									<button
+										type="button"
+										class="event-poster-go"
+										on:click={() => handleEventNavigate(event)}
+										disabled={!resolveEventNavCoords(event)}
+									>
+										Get directions
+									</button>
 								</div>
 							</div>
 						{/each}
@@ -437,28 +471,43 @@
 					</div>
 					<ul class="events-list">
 						{#each visibleEvents as event}
-							<li class="event-item">
-								{#if event.poster}
-									<img
-										src={cachedImageUrls[event.poster] || event.poster}
-										alt={event.title}
-										class="event-item-thumbnail"
-										on:click={() => openCarousel(event)}
-										style="cursor: pointer;"
-									/>
-								{:else}
-									<span class="event-icon">{event.domain || '📅'}</span>
-								{/if}
-								<div class="event-details">
-									<div class="event-title">{event.title}</div>
-									<div class="event-meta">
-										{formatDate(event.date)}
-										{#if event.location?.name || event.venue}
-											· {event.location?.name || event.venue}
-										{/if}
-									</div>
-									<EventPocCall {event} compact />
+							<li class="event-item event-item-nav">
+								<div class="event-row">
+									{#if event.poster}
+										<button
+											type="button"
+											class="event-thumb-btn"
+											on:click={() => openCarousel(event)}
+											aria-label={`View poster for ${event.title}`}
+										>
+											<img
+												src={cachedImageUrls[event.poster] || event.poster}
+												alt=""
+												class="event-item-thumbnail"
+											/>
+										</button>
+									{:else}
+										<span class="event-icon">{event.domain || '📅'}</span>
+									{/if}
+									<button
+										type="button"
+										class="event-row-btn"
+										on:click={() => handleEventNavigate(event)}
+										disabled={!resolveEventNavCoords(event)}
+									>
+										<div class="event-details">
+											<div class="event-title">{event.title}</div>
+											<div class="event-meta">
+												{formatDate(event.date)}
+												{#if event.location?.name || event.venue}
+													· {event.location?.name || event.venue}
+												{/if}
+											</div>
+											<span class="event-go-hint">Get directions →</span>
+										</div>
+									</button>
 								</div>
+								<EventPocCall {event} compact />
 							</li>
 						{/each}
 					</ul>
@@ -1070,6 +1119,75 @@
 		background: #ffffff;
 		border-color: rgba(99, 102, 241, 0.35);
 		box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+	}
+
+	.event-item-nav {
+		align-items: stretch;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.event-row {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		width: 100%;
+	}
+
+	.event-thumb-btn {
+		border: none;
+		background: transparent;
+		padding: 0;
+		cursor: pointer;
+		flex-shrink: 0;
+		border-radius: 8px;
+		overflow: hidden;
+		line-height: 0;
+	}
+
+	.event-row-btn {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		flex: 1;
+		min-width: 0;
+		border: none;
+		background: transparent;
+		padding: 0;
+		text-align: left;
+		cursor: pointer;
+		color: inherit;
+		font: inherit;
+	}
+
+	.event-row-btn:disabled {
+		opacity: 0.55;
+		cursor: not-allowed;
+	}
+
+	.event-go-hint {
+		display: inline-block;
+		margin-top: 2px;
+		font-size: 11px;
+		font-weight: 700;
+		color: #4f46e5;
+	}
+
+	.event-poster-go {
+		margin-top: 6px;
+		border: none;
+		border-radius: 8px;
+		padding: 5px 8px;
+		font-size: 11px;
+		font-weight: 700;
+		color: #fff;
+		background: #4f46e5;
+		cursor: pointer;
+	}
+
+	.event-poster-go:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
 	}
 
 	.event-icon {

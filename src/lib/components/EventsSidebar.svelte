@@ -10,6 +10,7 @@
 		getEventVenueName,
 		NEAR_FUTURE_DAYS
 	} from '$lib/event-utils.js';
+	import { MAIN_ENTRANCES } from '$lib/main-entrances.js';
 	import EventPocCall from '$lib/components/EventPocCall.svelte';
 
 	export let isNavigating = false;
@@ -161,6 +162,19 @@
 						};
 					})
 					.sort((a, b) => a.name.localeCompare(b.name));
+
+				const mainGate = MAIN_ENTRANCES['Main Gate'];
+				if (mainGate) {
+					blocks = [
+						{
+							name: 'Main Gate',
+							id: 'main-gate',
+							coordinates: [...mainGate],
+							isExit: true
+						},
+						...blocks
+					];
+				}
 			}
 		} catch (error) {
 			console.error('Error loading blocks:', error);
@@ -461,8 +475,12 @@
 
 						<div class="blocks-flex">
 							{#each blocks as block}
-								<button class="block-chip" on:click={() => handleBlockClick(block)}>
-									<span class="chip-icon">🏢</span>
+								<button
+									class="block-chip"
+									class:exit-chip={block.isExit}
+									on:click={() => handleBlockClick(block)}
+								>
+									<span class="chip-icon">{block.isExit ? '🚪' : '🏢'}</span>
 									{block.name}
 								</button>
 							{/each}
@@ -1311,6 +1329,16 @@
 		background: var(--primary);
 		color: white;
 		transform: translateY(-2px);
+	}
+
+	.block-chip.exit-chip {
+		border-color: rgba(14, 165, 233, 0.35);
+		background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(99, 102, 241, 0.1));
+	}
+
+	.block-chip.exit-chip:hover {
+		background: linear-gradient(135deg, #0ea5e9, #6366f1);
+		color: white;
 	}
 
 	/* Sheet Handle (Mobile) */
